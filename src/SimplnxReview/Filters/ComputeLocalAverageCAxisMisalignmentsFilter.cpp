@@ -5,7 +5,6 @@
 #include "simplnx/DataStructure/AttributeMatrix.hpp"
 #include "simplnx/DataStructure/DataPath.hpp"
 #include "simplnx/Filter/Actions/CreateArrayAction.hpp"
-#include "simplnx/Filter/Actions/DeleteDataAction.hpp"
 #include "simplnx/Parameters/ArraySelectionParameter.hpp"
 #include "simplnx/Parameters/BoolParameter.hpp"
 #include "simplnx/Parameters/DataGroupSelectionParameter.hpp"
@@ -14,15 +13,6 @@
 #include "simplnx/Utilities/SIMPLConversion.hpp"
 
 using namespace nx::core;
-
-namespace
-{
-const DataPath k_AvgCAxisMisalignmentsPath = DataPath({"AvgCAxisMisalignments-Temp"});
-const DataPath k_LocalCAxisMisalignmentsPath = DataPath({"LocalCAxisMisalignments-Temp"});
-const DataPath k_NeighborListPath = DataPath({"NeighborList-Temp"});
-const DataPath k_CAxisMisalignmentListPath = DataPath({"CAxisMisalignmentList-Temp"});
-const DataPath k_UnbiasedLocalCAxisMisalignmentsPath = DataPath({"UnbiasedLocalCAxisMisalignments-Temp"});
-} // namespace
 
 namespace nx::core
 {
@@ -74,7 +64,7 @@ Parameters ComputeLocalAverageCAxisMisalignmentsFilter::parameters() const
   params.insert(std::make_unique<NeighborListSelectionParameter>(k_CAxisMisalignmentListPath_Key, "C-Axis Mis-alignment NeighborList", "Input feature based C-Axis Mis-alignment NeighborList",
                                                                  DataPath{}, NeighborListSelectionParameter::AllowedTypeSetType{DataType::float32}));
   params.insert(std::make_unique<ArraySelectionParameter>(k_AvgCAxisMisalignmentsPath_Key, "Average C-Axis Mis-alignments", "Input feature based Average C-Axis Mis-alignments", DataPath{},
-                                                          GetDataArrayOnlyTypes(), ArraySelectionParameter::AllowedDataTypesType{DataType::int32},
+                                                          GetDataArrayOnlyTypes(), ArraySelectionParameter::AllowedDataTypesType{DataType::float32},
                                                           ArraySelectionParameter::AllowedComponentShapesType{{1}}));
 
   params.insertSeparator(Parameters::Separator{"Output Feature Data"});
@@ -116,9 +106,6 @@ IFilter::PreflightResult ComputeLocalAverageCAxisMisalignmentsFilter::preflightI
 {
   auto pCalcBiasedAvgValue = filterArgs.value<bool>(k_CalcBiasedAvg_Key);
   auto pCalcUnbiasedAvgValue = filterArgs.value<bool>(k_CalcUnbiasedAvg_Key);
-  auto pNeighborListArrayPathValue = filterArgs.value<DataPath>(k_NeighborListPath_Key);
-  auto pCAxisMisalignmentListArrayPathValue = filterArgs.value<DataPath>(k_CAxisMisalignmentListPath_Key);
-  auto pAvgCAxisMisalignmentsArrayPathValue = filterArgs.value<DataPath>(k_AvgCAxisMisalignmentsPath_Key);
   auto pParentAMPathValue = filterArgs.value<DataPath>(k_NewCellFeatureAttributeMatrixPath_Key);
   auto pNumFeaturesPerParentNameValue = filterArgs.value<DataObjectNameParameter::ValueType>(k_NumFeaturesPerParentName_Key);
   auto pLocalMisalignmentsNameValue = filterArgs.value<DataObjectNameParameter::ValueType>(k_LocalCAxisMisalignmentsName_Key);
@@ -141,69 +128,17 @@ IFilter::PreflightResult ComputeLocalAverageCAxisMisalignmentsFilter::preflightI
     resultOutputActions.value().appendAction(std::move(createArrayAction));
   }
 
+  // Each option creates only the arrays that its own code path writes.
   if(pCalcBiasedAvgValue)
   {
-    {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, parentAmPtr->getShape(), std::vector<usize>{1}, pParentAMPathValue.createChildPath(pLocalMisalignmentsNameValue));
-      resultOutputActions.value().appendAction(std::move(createArrayAction));
-    }
-  }
-  else
-  {
-    {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_AvgCAxisMisalignmentsPath);
-      resultOutputActions.value().appendAction(std::move(createArrayAction));
-    }
-    {
-      auto deleteDataAction = std::make_unique<DeleteDataAction>(::k_AvgCAxisMisalignmentsPath);
-      resultOutputActions.value().appendDeferredAction(std::move(deleteDataAction));
-    }
-
-    {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_LocalCAxisMisalignmentsPath);
-      resultOutputActions.value().appendAction(std::move(createArrayAction));
-    }
-    {
-      auto deleteDataAction = std::make_unique<DeleteDataAction>(::k_LocalCAxisMisalignmentsPath);
-      resultOutputActions.value().appendDeferredAction(std::move(deleteDataAction));
-    }
+    auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, parentAmPtr->getShape(), std::vector<usize>{1}, pParentAMPathValue.createChildPath(pLocalMisalignmentsNameValue));
+    resultOutputActions.value().appendAction(std::move(createArrayAction));
   }
 
   if(pCalcUnbiasedAvgValue)
   {
-    {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, parentAmPtr->getShape(), std::vector<usize>{1}, pParentAMPathValue.createChildPath(pUnbiasedArrayNameValue));
-      resultOutputActions.value().appendAction(std::move(createArrayAction));
-    }
-  }
-  else
-  {
-    {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_NeighborListPath);
-      resultOutputActions.value().appendAction(std::move(createArrayAction));
-    }
-    {
-      auto deleteDataAction = std::make_unique<DeleteDataAction>(::k_NeighborListPath);
-      resultOutputActions.value().appendDeferredAction(std::move(deleteDataAction));
-    }
-
-    {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_CAxisMisalignmentListPath);
-      resultOutputActions.value().appendAction(std::move(createArrayAction));
-    }
-    {
-      auto deleteDataAction = std::make_unique<DeleteDataAction>(::k_CAxisMisalignmentListPath);
-      resultOutputActions.value().appendDeferredAction(std::move(deleteDataAction));
-    }
-
-    {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_UnbiasedLocalCAxisMisalignmentsPath);
-      resultOutputActions.value().appendAction(std::move(createArrayAction));
-    }
-    {
-      auto deleteDataAction = std::make_unique<DeleteDataAction>(::k_UnbiasedLocalCAxisMisalignmentsPath);
-      resultOutputActions.value().appendDeferredAction(std::move(deleteDataAction));
-    }
+    auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, parentAmPtr->getShape(), std::vector<usize>{1}, pParentAMPathValue.createChildPath(pUnbiasedArrayNameValue));
+    resultOutputActions.value().appendAction(std::move(createArrayAction));
   }
 
   preflightUpdatedValues.push_back({"WARNING: This filter is experimental in nature and has not had any testing, validation or verification. Use at your own risk"});
@@ -223,16 +158,12 @@ Result<> ComputeLocalAverageCAxisMisalignmentsFilter::executeImpl(DataStructure&
   inputValues.num_features_per_parent_path = parentAM.createChildPath(filterArgs.value<StringParameter::ValueType>(k_NumFeaturesPerParentName_Key));
   inputValues.feature_parent_ids_path = filterArgs.value<DataPath>(k_FeatureParentIdsPath_Key);
 
+  // The algorithm resolves a path only when the matching option is on, so the off paths stay empty.
   inputValues.calc_biased_avg = filterArgs.value<bool>(k_CalcBiasedAvg_Key);
   if(inputValues.calc_biased_avg)
   {
     inputValues.avg_c_axis_misalignments_path = filterArgs.value<DataPath>(k_AvgCAxisMisalignmentsPath_Key);
     inputValues.local_c_axis_misalignments_path = parentAM.createChildPath(filterArgs.value<StringParameter::ValueType>(k_LocalCAxisMisalignmentsName_Key));
-  }
-  else
-  {
-    inputValues.avg_c_axis_misalignments_path = k_AvgCAxisMisalignmentsPath;
-    inputValues.local_c_axis_misalignments_path = k_LocalCAxisMisalignmentsPath;
   }
 
   inputValues.calc_unbiased_avg = filterArgs.value<bool>(k_CalcUnbiasedAvg_Key);
@@ -241,12 +172,6 @@ Result<> ComputeLocalAverageCAxisMisalignmentsFilter::executeImpl(DataStructure&
     inputValues.neighbor_list_path = filterArgs.value<DataPath>(k_NeighborListPath_Key);
     inputValues.c_axis_misalignment_list_path = filterArgs.value<DataPath>(k_CAxisMisalignmentListPath_Key);
     inputValues.unbiased_local_c_axis_misalignments_path = parentAM.createChildPath(filterArgs.value<StringParameter::ValueType>(k_UnbiasedLocalCAxisMisalignmentsName_Key));
-  }
-  else
-  {
-    inputValues.neighbor_list_path = k_NeighborListPath;
-    inputValues.c_axis_misalignment_list_path = k_CAxisMisalignmentListPath;
-    inputValues.unbiased_local_c_axis_misalignments_path = k_UnbiasedLocalCAxisMisalignmentsPath;
   }
 
   return ComputeLocalAverageCAxisMisalignments(dataStructure, messageHandler, shouldCancel, &inputValues)();

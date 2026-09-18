@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <numeric>
 
 using namespace nx::core;
 
@@ -146,31 +147,22 @@ MergeColonies::MergeColonies(DataStructure& dataStructure, const IFilter::Messag
 MergeColonies::~MergeColonies() noexcept = default;
 
 // -----------------------------------------------------------------------------
-bool MergeColonies::GrowPatch(int32_t /*currentPatch*/)
-{
-  return false;
-}
-
-// -----------------------------------------------------------------------------
-bool MergeColonies::GrowGrouping(int32_t /*referenceFeature*/, int32_t /*neighborFeature*/, int32_t /*newFid*/)
-{
-  return false;
-}
-
-// -----------------------------------------------------------------------------
 Result<> MergeColonies::execute()
 {
   ThrottledMessageHandler progressThrottle(m_MessageHandler);
 
   NeighborList<int32>& featureNeighborListRef = m_DataStructure.getDataRefAs<NeighborList<int32>>(m_InputValues->contiguous_neighbor_list_array_path);
+  // The non-contiguous neighbor list is optional. The filter reads it only when the user asks for it.
   NeighborList<int32>* nonContigNeighListPtr = nullptr;
   if(m_InputValues->use_non_contiguous_neighbors)
   {
     nonContigNeighListPtr = m_DataStructure.getDataAs<NeighborList<int32>>(m_InputValues->non_contiguous_neighbor_list_array_path);
-  }
-  if(nullptr == nonContigNeighListPtr)
-  {
-    return MakeErrorResult(-99342, "There was an error getting the Non-contiguous neighborlist from the DataStructure");
+    if(nullptr == nonContigNeighListPtr)
+    {
+      return MakeErrorResult(-99342, fmt::format("The 'Use Non-Contiguous Neighbors' option is on, but the filter cannot find an Int32 NeighborList at path '{}'. Select an existing "
+                                                 "non-contiguous neighbor list, or turn the option off.",
+                                                 m_InputValues->non_contiguous_neighbor_list_array_path.toString()));
+    }
   }
 
   std::vector<int32> groupList;
@@ -179,7 +171,6 @@ Result<> MergeColonies::execute()
   int32 featureSeed = 0;
   int32 featureNeighborListSize = 0;
   int32 nonContigNeighListSize = 0;
-  bool patchGrouping = false;
 
   while(featureSeed >= 0)
   {
@@ -203,11 +194,6 @@ Result<> MergeColonies::execute()
         // k=1: FeatureNeighborHood (non-contiguous neighbors)
         for(int32 k = 0; k < 2; k++)
         {
-          // If we are patchGrouping, then skip the first group
-          if(patchGrouping)
-          {
-            k = 1;
-          }
           int32 currentListSize = 0;
           if(k == 0)
           {
@@ -234,32 +220,7 @@ Result<> MergeColonies::execute()
             {
               if(determineGrouping(firstFeature, neigh, parentCount))
               {
-                if(!patchGrouping)
-                {
-                  groupList.push_back(neigh);
-                }
-              }
-            }
-          }
-        }
-      }
-      if(patchGrouping)
-      {
-        if(GrowPatch(parentCount))
-        {
-          for(std::vector<int32_t>::size_type j = 0; j < groupList.size(); j++)
-          {
-            int32_t firstfeature = groupList[j];
-            int32 currentListSize = static_cast<int32>(featureNeighborListRef[firstfeature].size());
-            for(int32_t l = 0; l < currentListSize; l++)
-            {
-              int32 neigh = featureNeighborListRef[firstfeature][l];
-              if(neigh != firstfeature)
-              {
-                if(GrowGrouping(firstfeature, neigh, parentCount))
-                {
-                  groupList.push_back(neigh);
-                }
+                groupList.push_back(neigh);
               }
             }
           }
@@ -280,6 +241,9 @@ Result<> MergeColonies::operator()()
   m_Generator = std::mt19937_64(m_InputValues->seed_value);
   m_Distribution = std::uniform_real_distribution<float32>(0.0f, 1.0f);
 
+  // The seed search and the grouping test both read -1 as the "not grouped yet" value.
+  m_FeatureParentIds.fill(-1);
+
   // The main algorithm is in the 'execute()' method
   Result<> result = execute();
   if(result.invalid())
@@ -287,13 +251,21 @@ Result<> MergeColonies::operator()()
     return result;
   }
 
+  // Resize the created Feature Attribute Matrix one time. The seed loop counts the parents.
+  auto& cellFeatureAM = m_DataStructure.getDataRefAs<AttributeMatrix>(m_InputValues->cell_feature_am_path);
+  Result<> resizeResult = cellFeatureAM.resizeTuples(ShapeType{m_NumTuples});
+  if(resizeResult.invalid())
+  {
+    return resizeResult;
+  }
+
   auto active = m_DataStructure.getDataRefAs<BoolArrayType>(m_InputValues->active_path);
 
   usize totalFeatures = active.getNumberOfTuples();
   if(totalFeatures < 2)
   {
-    return MakeErrorResult(-87000, "The number of Grouped Features was 0 or 1 which means no grouped "
-                                   "Features were detected. A grouping value may be set too high");
+    return MakeErrorResult(-87000,
+                           fmt::format("The number of grouped Features is {}. The filter detected no grouped Features. The Axis Tolerance or the Angle Tolerance may be too high.", totalFeatures));
   }
 
   auto featureIds = m_DataStructure.getDataRefAs<Int32ArrayType>(m_InputValues->feature_ids_path);
@@ -319,10 +291,6 @@ Result<> MergeColonies::operator()()
   }
   numParents += 1;
 
-  m_MessageHandler.sendInfoMessage("Characterizing Colonies Starting");
-  characterizeColonies();
-  m_MessageHandler.sendInfoMessage("Characterizing Colonies Complete");
-
   if(m_InputValues->randomize_parent_ids)
   {
     m_MessageHandler.sendInfoMessage("Randomizing Parent Ids....");
@@ -332,15 +300,9 @@ Result<> MergeColonies::operator()()
     std::mt19937 generator(m_InputValues->seed_value); // Standard mersenne_twister_engine seeded
     std::uniform_int_distribution<int32> distribution(rangeMin, rangeMax);
 
+    // Fill the table with the identity permutation. The shuffle below turns it into a random permutation.
     std::vector<int32> pid(numParents);
-    pid.push_back(0);
-    std::set<int32> parentIdSet;
-    parentIdSet.insert(0);
-    for(int32 i = 1; i < numParents; ++i)
-    {
-      pid.push_back(i); // numberGenerator();
-      parentIdSet.insert(pid[i]);
-    }
+    std::iota(pid.begin(), pid.end(), 0);
 
     int32 r = 0;
     int32 temp = 0;
@@ -420,13 +382,12 @@ int32 MergeColonies::getSeed(int32 newFid)
     counter++;
   }
 
-  // Resize the created Feature Attribute Matrix
+  // Record the tuple count that the created Feature Attribute Matrix needs.
+  // The caller resizes the matrix one time after the grouping ends.
   if(featureIdSeed >= 0)
   {
     m_FeatureParentIds[featureIdSeed] = newFid;
-    const std::vector<usize> tDims = {static_cast<usize>(newFid + 1)};
-    AttributeMatrix& amRef = m_DataStructure.getDataRefAs<AttributeMatrix>(m_InputValues->cell_feature_am_path);
-    Result<> result = amRef.resizeTuples(tDims);
+    m_NumTuples = static_cast<usize>(newFid) + 1;
   }
   return featureIdSeed;
 }
@@ -518,11 +479,4 @@ bool MergeColonies::determineGrouping(int32 referenceFeature, int32 neighborFeat
     }
   }
   return false;
-}
-
-// -----------------------------------------------------------------------------
-//
-// -----------------------------------------------------------------------------
-void MergeColonies::characterizeColonies()
-{
 }

@@ -18,9 +18,15 @@ template <class MisalignmentArguments = MisalignmentArguments<false, false>>
 class FindLocalAverageMisalignments
 {
 public:
-  FindLocalAverageMisalignments(const std::atomic_bool& shouldCancel, ThrottledMessageHandler& progressThrottle, const Int32ArrayType& featureParentIds, const Float32ArrayType& avgCAxisMisalignments,
-                                Int32NeighborListType& neighborList, Float32NeighborListType& cAxisMisalignmentList, Int32ArrayType& numFeaturesPerParent,
-                                Float32ArrayType& unbiasedLocalCAxisMisalignments, Float32ArrayType& localCAxisMisalignments)
+  /**
+   * @brief Builds one misalignment pass over the features.
+   *
+   * The caller passes a pointer for each object that only one option needs. Each pointer must be valid
+   * when its template flag is true. Each pointer can be null when its template flag is false.
+   */
+  FindLocalAverageMisalignments(const std::atomic_bool& shouldCancel, ThrottledMessageHandler& progressThrottle, const Int32ArrayType& featureParentIds, Int32ArrayType& numFeaturesPerParent,
+                                const Float32ArrayType* avgCAxisMisalignments, Float32ArrayType* localCAxisMisalignments, Int32NeighborListType* neighborList,
+                                Float32NeighborListType* cAxisMisalignmentList, Float32ArrayType* unbiasedLocalCAxisMisalignments)
   : m_ShouldCancel(shouldCancel)
   , m_Throttle(progressThrottle)
   , m_FeatureParentIds(featureParentIds)
@@ -64,11 +70,13 @@ public:
       int32 parentId = m_FeatureParentIds[i];
       if constexpr(MisalignmentArguments::k_CalculatingUnbiasedAverage)
       {
-        for(usize j = 0; j < m_NeighborList[i].size(); j++)
+        Int32NeighborListType& neighborList = *m_NeighborList;
+        Float32NeighborListType& cAxisMisalignmentList = *m_CAxisMisalignmentList;
+        for(usize j = 0; j < neighborList[i].size(); j++)
         {
-          if(m_FeatureParentIds[m_NeighborList[i][j]] == m_FeatureParentIds[i])
+          if(m_FeatureParentIds[neighborList[i][j]] == m_FeatureParentIds[i])
           {
-            m_UnbiasedLocalCAxisMisalignments[parentId] += m_CAxisMisalignmentList[i][j];
+            (*m_UnbiasedLocalCAxisMisalignments)[parentId] += cAxisMisalignmentList[i][j];
             numUnbiasedFeaturesPerParent[parentId]++;
           }
         }
@@ -77,7 +85,7 @@ public:
       if constexpr(MisalignmentArguments::k_CalculatingBiasedAverage)
       {
         m_NumFeaturesPerParent[parentId].inc();
-        m_LocalCAxisMisalignments[parentId] += m_AvgCAxisMisalignments[i];
+        (*m_LocalCAxisMisalignments)[parentId] += (*m_AvgCAxisMisalignments)[i];
       }
     }
 
@@ -92,18 +100,19 @@ public:
 
       if constexpr(MisalignmentArguments::k_CalculatingBiasedAverage)
       {
-        m_LocalCAxisMisalignments[i] /= m_NumFeaturesPerParent[i];
+        (*m_LocalCAxisMisalignments)[i] /= m_NumFeaturesPerParent[i];
       }
 
       if constexpr(MisalignmentArguments::k_CalculatingUnbiasedAverage)
       {
+        Float32ArrayType& unbiasedLocalCAxisMisalignments = *m_UnbiasedLocalCAxisMisalignments;
         if(numUnbiasedFeaturesPerParent[i] > 0)
         {
-          m_UnbiasedLocalCAxisMisalignments[i] /= static_cast<float32>(numUnbiasedFeaturesPerParent[i]);
+          unbiasedLocalCAxisMisalignments[i] /= static_cast<float32>(numUnbiasedFeaturesPerParent[i]);
         }
         else
         {
-          m_UnbiasedLocalCAxisMisalignments[i] = 0.0f;
+          unbiasedLocalCAxisMisalignments[i] = 0.0f;
         }
       }
     }
@@ -117,13 +126,13 @@ private:
 
   // Unmodified Arrays
   const Int32ArrayType& m_FeatureParentIds;
-  const Float32ArrayType& m_AvgCAxisMisalignments;
-  Int32NeighborListType& m_NeighborList;
-  Float32NeighborListType& m_CAxisMisalignmentList;
+  const Float32ArrayType* m_AvgCAxisMisalignments = nullptr;
+  Int32NeighborListType* m_NeighborList = nullptr;
+  Float32NeighborListType* m_CAxisMisalignmentList = nullptr;
 
   // Modified Arrays
-  Float32ArrayType& m_UnbiasedLocalCAxisMisalignments;
-  Float32ArrayType& m_LocalCAxisMisalignments;
+  Float32ArrayType* m_UnbiasedLocalCAxisMisalignments = nullptr;
+  Float32ArrayType* m_LocalCAxisMisalignments = nullptr;
   Int32ArrayType& m_NumFeaturesPerParent;
 };
 } // namespace
@@ -152,26 +161,39 @@ const std::atomic_bool& ComputeLocalAverageCAxisMisalignments::getCancel()
 Result<> ComputeLocalAverageCAxisMisalignments::operator()()
 {
   const auto& featureParentIds = m_DataStructure.getDataRefAs<Int32ArrayType>(m_InputValues->feature_parent_ids_path);
-  const auto& avgCAxisMisalignments = m_DataStructure.getDataRefAs<Float32ArrayType>(m_InputValues->avg_c_axis_misalignments_path);
-  auto& neighborList = m_DataStructure.getDataRefAs<Int32NeighborListType>(m_InputValues->neighbor_list_path);
-  auto& cAxisMisalignmentList = m_DataStructure.getDataRefAs<Float32NeighborListType>(m_InputValues->c_axis_misalignment_list_path);
   auto& numFeaturesPerParent = m_DataStructure.getDataRefAs<Int32ArrayType>(m_InputValues->num_features_per_parent_path);
-  auto& unbiasedLocalCAxisMisalignments = m_DataStructure.getDataRefAs<Float32ArrayType>(m_InputValues->unbiased_local_c_axis_misalignments_path);
-  auto& localCAxisMisalignments = m_DataStructure.getDataRefAs<Float32ArrayType>(m_InputValues->local_c_axis_misalignments_path);
+
+  // Each option resolves only the objects that its own code path reads or writes.
+  const Float32ArrayType* avgCAxisMisalignments = nullptr;
+  Float32ArrayType* localCAxisMisalignments = nullptr;
+  if(m_InputValues->calc_biased_avg)
+  {
+    avgCAxisMisalignments = &m_DataStructure.getDataRefAs<Float32ArrayType>(m_InputValues->avg_c_axis_misalignments_path);
+    localCAxisMisalignments = &m_DataStructure.getDataRefAs<Float32ArrayType>(m_InputValues->local_c_axis_misalignments_path);
+  }
+
+  Int32NeighborListType* neighborList = nullptr;
+  Float32NeighborListType* cAxisMisalignmentList = nullptr;
+  Float32ArrayType* unbiasedLocalCAxisMisalignments = nullptr;
+  if(m_InputValues->calc_unbiased_avg)
+  {
+    neighborList = &m_DataStructure.getDataRefAs<Int32NeighborListType>(m_InputValues->neighbor_list_path);
+    cAxisMisalignmentList = &m_DataStructure.getDataRefAs<Float32NeighborListType>(m_InputValues->c_axis_misalignment_list_path);
+    unbiasedLocalCAxisMisalignments = &m_DataStructure.getDataRefAs<Float32ArrayType>(m_InputValues->unbiased_local_c_axis_misalignments_path);
+  }
 
   if(m_InputValues->calc_biased_avg)
   {
     if(m_InputValues->calc_unbiased_avg)
     {
-      return ::FindLocalAverageMisalignments<MisalignmentArguments<true, true>>(getCancel(), m_Throttle, featureParentIds, avgCAxisMisalignments, neighborList, cAxisMisalignmentList,
-                                                                                numFeaturesPerParent, unbiasedLocalCAxisMisalignments, localCAxisMisalignments)();
+      return ::FindLocalAverageMisalignments<MisalignmentArguments<true, true>>(getCancel(), m_Throttle, featureParentIds, numFeaturesPerParent, avgCAxisMisalignments, localCAxisMisalignments,
+                                                                                neighborList, cAxisMisalignmentList, unbiasedLocalCAxisMisalignments)();
     }
-    return ::FindLocalAverageMisalignments<MisalignmentArguments<true, false>>(getCancel(), m_Throttle, featureParentIds, avgCAxisMisalignments, neighborList, cAxisMisalignmentList,
-                                                                               numFeaturesPerParent, unbiasedLocalCAxisMisalignments, localCAxisMisalignments)();
+    return ::FindLocalAverageMisalignments<MisalignmentArguments<true, false>>(getCancel(), m_Throttle, featureParentIds, numFeaturesPerParent, avgCAxisMisalignments, localCAxisMisalignments,
+                                                                               neighborList, cAxisMisalignmentList, unbiasedLocalCAxisMisalignments)();
   }
 
-  // Since we validate that at least one of the bool options is true in preflight we know that
-  // by reaching this point in the logic we m_InputValues->CalcUnbiasedAvg must be true
-  return ::FindLocalAverageMisalignments<MisalignmentArguments<false, true>>(getCancel(), m_Throttle, featureParentIds, avgCAxisMisalignments, neighborList, cAxisMisalignmentList,
-                                                                             numFeaturesPerParent, unbiasedLocalCAxisMisalignments, localCAxisMisalignments)();
+  // Preflight rejects the case where both options are off, so calc_unbiased_avg is true here.
+  return ::FindLocalAverageMisalignments<MisalignmentArguments<false, true>>(getCancel(), m_Throttle, featureParentIds, numFeaturesPerParent, avgCAxisMisalignments, localCAxisMisalignments,
+                                                                             neighborList, cAxisMisalignmentList, unbiasedLocalCAxisMisalignments)();
 }

@@ -22,7 +22,6 @@ struct SIMPLNXREVIEW_EXPORT MergeColoniesInputValues
   bool use_non_contiguous_neighbors{};
   DataPath non_contiguous_neighbor_list_array_path;
   DataPath contiguous_neighbor_list_array_path;
-  bool m_patch_grouping = false;
   float32 axis_tolerance{};
   float32 angle_tolerance{};
   DataPath feature_phases_path;
@@ -63,9 +62,6 @@ protected:
   int getSeed(int32 newFid);
   bool determineGrouping(int32 referenceFeature, int32 neighborFeature, int32 newFid) const;
   Result<> execute();
-  static bool GrowPatch(int32 currentPatch);
-  static bool GrowGrouping(int32 referenceFeature, int32 neighborFeature, int32 newFid);
-  void characterizeColonies();
 
 private:
   DataStructure& m_DataStructure;
@@ -80,6 +76,8 @@ private:
   UInt32ArrayType& m_CrystalStructures;
   float32 m_AxisToleranceRad = 0.0;
   float32 m_AngleTolerance = 1.0;
+  /** @brief Holds the tuple count that the created Feature Attribute Matrix needs. The seed loop sets it. */
+  usize m_NumTuples = 0;
 
   std::mt19937_64 m_Generator;
   std::uniform_real_distribution<float32> m_Distribution;
