@@ -251,21 +251,19 @@ Result<> MergeColonies::operator()()
     return result;
   }
 
-  // Resize the created Feature Attribute Matrix one time. The seed loop counts the parents.
+  // The seed loop counts the parents. Reject a result with fewer than two parents before storage changes.
+  if(m_NumTuples < 2)
+  {
+    return MakeErrorResult(-87000,
+                           fmt::format("The number of grouped Features is {}. The filter detected no grouped Features. The Axis Tolerance or the Angle Tolerance may be too high.", m_NumTuples));
+  }
+
+  // Resize the created Feature Attribute Matrix one time.
   auto& cellFeatureAM = m_DataStructure.getDataRefAs<AttributeMatrix>(m_InputValues->cell_feature_am_path);
   Result<> resizeResult = cellFeatureAM.resizeTuples(ShapeType{m_NumTuples});
   if(resizeResult.invalid())
   {
     return resizeResult;
-  }
-
-  auto active = m_DataStructure.getDataRefAs<BoolArrayType>(m_InputValues->active_path);
-
-  usize totalFeatures = active.getNumberOfTuples();
-  if(totalFeatures < 2)
-  {
-    return MakeErrorResult(-87000,
-                           fmt::format("The number of grouped Features is {}. The filter detected no grouped Features. The Axis Tolerance or the Angle Tolerance may be too high.", totalFeatures));
   }
 
   auto featureIds = m_DataStructure.getDataRefAs<Int32ArrayType>(m_InputValues->feature_ids_path);
