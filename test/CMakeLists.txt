@@ -10,6 +10,7 @@ set(${PLUGIN_NAME}UnitTest_SRCS
     ComputeLocalAverageCAxisMisalignmentsTest.cpp
     ComputeMicroTextureRegionsTest.cpp
     ComputeSaltykovSizesTest.cpp
+    InterpolateValuesToUnstructuredGridTest.cpp
 )
 set(DISABLED_TESTS
 

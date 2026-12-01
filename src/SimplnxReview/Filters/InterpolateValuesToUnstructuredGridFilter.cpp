@@ -132,7 +132,8 @@ IFilter::PreflightResult InterpolateValuesToUnstructuredGridFilter::preflightImp
     const auto* inputArrayPtr = dataStructure.getDataAs<IDataArray>(inputDataPath);
     DataPath outputDataPath = interpolatedAttrMatrixPath.createChildPath(inputDataPath.getTargetName());
 
-    auto createArrayAction = std::make_unique<CreateArrayAction>(inputArrayPtr->getDataType(), std::vector<usize>{destGeometryPtr->getNumberOfVertices()}, std::vector<usize>{1}, outputDataPath);
+    auto createArrayAction =
+        std::make_unique<CreateArrayAction>(inputArrayPtr->getDataType(), std::vector<usize>{destGeometryPtr->getNumberOfVertices()}, inputArrayPtr->getComponentShape(), outputDataPath);
     actions.appendAction(std::move(createArrayAction));
   }
 

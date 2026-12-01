@@ -11,6 +11,8 @@ Reconstruction (Grouping)
 
 This filter will sample a point cloud's data onto a target unstructured grid (Vertex, Edge, Triangle, Quad, Hex, Tet Geometry) via a nearest neighbor algorithm.
 
+Each destination vertex receives the complete tuple of the closest source vertex. The selected arrays can have any number of components, and each output array has the same element type and component shape as its input array.
+
 ![Initial Input Point Cloud](Images/InterpolateValuesToUnstructuredGridFilter_1.png)
 
 ![Input Point Cloud with target unstructured grid](Images/InterpolateValuesToUnstructuredGridFilter_2.png)
