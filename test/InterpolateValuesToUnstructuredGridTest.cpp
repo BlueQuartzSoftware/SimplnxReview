@@ -145,8 +145,8 @@ TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: arrays need
   auto& sourceData = CreateVertexGeometry(dataStructure, "Source", {0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F});
   CreateVertexGeometry(dataStructure, "Destination", {1.0F, 0.0F, 0.0F});
 
-  const auto createArray = [&dataStructure](const std::string& name, usize numTuples, ShapeType componentShape, DataObject::IdType parentId) {
-    auto* arrayPtr = Float32ArrayType::CreateWithStore<DataStore<float32>>(dataStructure, name, {numTuples}, std::move(componentShape), parentId);
+  const auto createArray = [&dataStructure](const std::string& name, usize numTuples, const ShapeType& componentShape, DataObject::IdType parentId) {
+    auto* arrayPtr = Float32ArrayType::CreateWithStore<DataStore<float32>>(dataStructure, name, {numTuples}, componentShape, parentId);
     REQUIRE(arrayPtr != nullptr);
     for(usize index = 0; index < arrayPtr->getSize(); ++index)
     {
