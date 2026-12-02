@@ -2,13 +2,18 @@
 
 #include "simplnx/DataStructure/AttributeMatrix.hpp"
 #include "simplnx/DataStructure/DataArray.hpp"
+#include "simplnx/DataStructure/DataGroup.hpp"
+#include "simplnx/DataStructure/DataPath.hpp"
 #include "simplnx/DataStructure/DataStore.hpp"
 #include "simplnx/DataStructure/Geometry/VertexGeom.hpp"
 #include "simplnx/UnitTest/UnitTestCommon.hpp"
 
 #include "SimplnxReview/Filters/InterpolateValuesToUnstructuredGridFilter.hpp"
 
+#include <fmt/format.h>
+
 #include <array>
+#include <string>
 #include <vector>
 
 using namespace nx::core;
@@ -41,6 +46,22 @@ AttributeMatrix& CreateVertexGeometry(DataStructure& dataStructure, const std::s
 }
 
 /**
+ * @brief Creates the arguments that interpolate from geometry "Source" to geometry "Destination".
+ * @param arrayPaths The source arrays to interpolate.
+ * @return The filter arguments.
+ */
+Arguments MakeArguments(const std::vector<DataPath>& arrayPaths)
+{
+  Arguments args;
+  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_SourceGeometryPath_Key, std::make_any<DataPath>(DataPath({"Source"})));
+  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_DestinationGeometryPath_Key, std::make_any<DataPath>(DataPath({"Destination"})));
+  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_InterpolatedArrayPaths_Key, std::make_any<std::vector<DataPath>>(arrayPaths));
+  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_UseExistingAttrMatrix_Key, std::make_any<bool>(false));
+  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_CreatedAttrMatrixName_Key, std::make_any<std::string>("Interpolated Data"));
+  return args;
+}
+
+/**
  * @brief Runs the filter from geometry "Source" to geometry "Destination" for one array.
  * @param dataStructure Holds both geometries.
  * @param arrayPath The source array to interpolate.
@@ -48,12 +69,7 @@ AttributeMatrix& CreateVertexGeometry(DataStructure& dataStructure, const std::s
 void RunInterpolation(DataStructure& dataStructure, const DataPath& arrayPath)
 {
   const InterpolateValuesToUnstructuredGridFilter filter;
-  Arguments args;
-  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_SourceGeometryPath_Key, std::make_any<DataPath>(DataPath({"Source"})));
-  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_DestinationGeometryPath_Key, std::make_any<DataPath>(DataPath({"Destination"})));
-  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_InterpolatedArrayPaths_Key, std::make_any<std::vector<DataPath>>(std::vector<DataPath>{arrayPath}));
-  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_UseExistingAttrMatrix_Key, std::make_any<bool>(false));
-  args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_CreatedAttrMatrixName_Key, std::make_any<std::string>("Interpolated Data"));
+  const Arguments args = MakeArguments({arrayPath});
   const auto preflightResult = filter.preflight(dataStructure, args);
   SIMPLNX_RESULT_REQUIRE_VALID(preflightResult.output_actions);
   const auto executeResult = filter.execute(dataStructure, args);
@@ -118,5 +134,95 @@ TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: copies the 
     REQUIRE(output.getNumberOfTuples() == 1);
     REQUIRE(output.getComponentShape() == ShapeType{1});
     CHECK(output[0] == true);
+  }
+}
+
+TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: arrays need one tuple per source vertex", "[SimplnxReview][InterpolateValuesToUnstructuredGridFilter]")
+{
+  // The source geometry has two vertices. Execution copies tuple i for source vertex i, so a shorter array would be
+  // read beyond its end.
+  DataStructure dataStructure;
+  auto& sourceData = CreateVertexGeometry(dataStructure, "Source", {0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F});
+  CreateVertexGeometry(dataStructure, "Destination", {1.0F, 0.0F, 0.0F});
+
+  const auto createArray = [&dataStructure](const std::string& name, usize numTuples, ShapeType componentShape, DataObject::IdType parentId) {
+    auto* arrayPtr = Float32ArrayType::CreateWithStore<DataStore<float32>>(dataStructure, name, {numTuples}, std::move(componentShape), parentId);
+    REQUIRE(arrayPtr != nullptr);
+    for(usize index = 0; index < arrayPtr->getSize(); ++index)
+    {
+      (*arrayPtr)[index] = static_cast<float32>(10 + index);
+    }
+  };
+  // A vertex Attribute Matrix only holds arrays with one tuple per vertex, so the wrongly sized arrays are in a group,
+  // as an edge array would be in the edge Attribute Matrix. "Edge Vectors" has one tuple for the single edge between
+  // the two source vertices.
+  auto* otherDataPtr = DataGroup::Create(dataStructure, "Other Data");
+  REQUIRE(otherDataPtr != nullptr);
+  createArray("Edge Vectors", 1, {2}, otherDataPtr->getId());
+  createArray("Edge Scalars", 1, {1}, otherDataPtr->getId());
+  createArray("Surplus Values", 3, {1}, otherDataPtr->getId());
+  createArray("Vertex Values", 2, {2}, sourceData.getId());
+  // A correctly sized array outside the vertex Attribute Matrix, with a multidimensional tuple shape.
+  auto* rootValuesPtr = Float32ArrayType::CreateWithStore<DataStore<float32>>(dataStructure, "Root Values", {1, 2}, {1});
+  REQUIRE(rootValuesPtr != nullptr);
+  (*rootValuesPtr)[0] = 5.0F;
+  (*rootValuesPtr)[1] = 7.0F;
+
+  const DataPath otherDataPath({"Other Data"});
+  const DataPath edgeVectorsPath = otherDataPath.createChildPath("Edge Vectors");
+  const DataPath edgeScalarsPath = otherDataPath.createChildPath("Edge Scalars");
+  const DataPath surplusValuesPath = otherDataPath.createChildPath("Surplus Values");
+  const DataPath vertexValuesPath({"Source", "Vertex Data", "Vertex Values"});
+  const InterpolateValuesToUnstructuredGridFilter filter;
+
+  const auto requireTupleCountError = [&](const std::vector<DataPath>& arrayPaths, const DataPath& offendingPath, usize tupleCount) {
+    const auto preflightResult = filter.preflight(dataStructure, MakeArguments(arrayPaths));
+    SIMPLNX_RESULT_REQUIRE_INVALID(preflightResult.output_actions);
+    const auto& errors = preflightResult.output_actions.errors();
+    REQUIRE(errors.size() == 1);
+    REQUIRE(errors[0].code == -3002);
+    CHECK(errors[0].message.find(offendingPath.toString()) != std::string::npos);
+    CHECK(errors[0].message.find(fmt::format("has {} tuples", tupleCount)) != std::string::npos);
+    CHECK(errors[0].message.find("which has 2 vertices") != std::string::npos);
+  };
+
+  SECTION("One short array")
+  {
+    requireTupleCountError({edgeVectorsPath}, edgeVectorsPath, 1);
+  }
+  SECTION("Two equally short arrays")
+  {
+    requireTupleCountError({edgeVectorsPath, edgeScalarsPath}, edgeVectorsPath, 1);
+  }
+  SECTION("A valid array and a short array")
+  {
+    requireTupleCountError({vertexValuesPath, edgeScalarsPath}, edgeScalarsPath, 1);
+  }
+  SECTION("An array with more tuples than source vertices")
+  {
+    requireTupleCountError({surplusValuesPath}, surplusValuesPath, 3);
+  }
+  SECTION("An empty selection keeps its own error")
+  {
+    const auto preflightResult = filter.preflight(dataStructure, MakeArguments({}));
+    SIMPLNX_RESULT_REQUIRE_INVALID(preflightResult.output_actions);
+    REQUIRE(preflightResult.output_actions.errors()[0].code == -3000);
+  }
+  SECTION("Correctly sized arrays inside and outside the vertex Attribute Matrix")
+  {
+    const auto args = MakeArguments({vertexValuesPath, DataPath({"Root Values"})});
+    const auto preflightResult = filter.preflight(dataStructure, args);
+    SIMPLNX_RESULT_REQUIRE_VALID(preflightResult.output_actions);
+    const auto executeResult = filter.execute(dataStructure, args);
+    SIMPLNX_RESULT_REQUIRE_VALID(executeResult.result);
+
+    const DataPath outputDataPath({"Destination", "Interpolated Data"});
+    const auto& vertexOutput = dataStructure.getDataRefAs<Float32ArrayType>(outputDataPath.createChildPath("Vertex Values"));
+    REQUIRE(vertexOutput.getComponentShape() == ShapeType{2});
+    CHECK(vertexOutput[0] == 12.0F);
+    CHECK(vertexOutput[1] == 13.0F);
+    const auto& rootOutput = dataStructure.getDataRefAs<Float32ArrayType>(outputDataPath.createChildPath("Root Values"));
+    REQUIRE(rootOutput.getNumberOfTuples() == 1);
+    CHECK(rootOutput[0] == 7.0F);
   }
 }
