@@ -91,12 +91,19 @@ struct ExecuteInterpolation
   template <typename Type>
   void operator()(const IDataArray& iSrcDataArray, IDataArray& iDestDataArray, const std::vector<usize>& closestSrcIds)
   {
-    const auto& srcDataArray = dynamic_cast<const DataArray<Type>&>(iSrcDataArray);
-    auto& destDataArray = dynamic_cast<DataArray<Type>&>(iDestDataArray);
+    const auto& srcStore = dynamic_cast<const DataArray<Type>&>(iSrcDataArray).getDataStoreRef();
+    auto& destStore = dynamic_cast<DataArray<Type>&>(iDestDataArray).getDataStoreRef();
 
-    for(usize i = 0; i < closestSrcIds.size(); i++)
+    // Copy the complete tuple of the closest source vertex. Preflight gives the output the input's component shape.
+    const usize numComponents = srcStore.getNumberOfComponents();
+    for(usize destTuple = 0; destTuple < closestSrcIds.size(); destTuple++)
     {
-      destDataArray[i] = srcDataArray[closestSrcIds[i]];
+      const usize srcOffset = closestSrcIds[destTuple] * numComponents;
+      const usize destOffset = destTuple * numComponents;
+      for(usize comp = 0; comp < numComponents; comp++)
+      {
+        destStore.setValue(destOffset + comp, srcStore.getValue(srcOffset + comp));
+      }
     }
   }
 };

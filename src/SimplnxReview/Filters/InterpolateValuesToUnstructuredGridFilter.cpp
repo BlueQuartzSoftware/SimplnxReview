@@ -61,7 +61,7 @@ Parameters InterpolateValuesToUnstructuredGridFilter::parameters() const
   params.insert(std::make_unique<GeometrySelectionParameter>(k_DestinationGeometryPath_Key, "Interpolated Node-Based Geometry", "DataPath to node-based interpolated geometry", DataPath(), geomTypes));
 
   params.insert(std::make_unique<MultiArraySelectionParameter>(k_InterpolatedArrayPaths_Key, "Attribute Arrays to Interpolate", "DataPaths to interpolate", std::vector<DataPath>(),
-                                                               MultiArraySelectionParameter::AllowedTypeSetType{IArray::ArrayType::DataArray}, GetAllNumericTypes()));
+                                                               MultiArraySelectionParameter::AllowedArrayTypesType{IArray::ArrayType::DataArray}, GetAllDataTypes()));
 
   params.insertSeparator(Parameters::Separator{"Output Data Object(s)"});
   params.insertLinkableParameter(
@@ -106,11 +106,18 @@ IFilter::PreflightResult InterpolateValuesToUnstructuredGridFilter::preflightImp
     return {.output_actions = MakeErrorResult<OutputActions>(-3000, "There are no attribute arrays to interpolate.  Please select at least one attribute array to interpolate.")};
   }
 
-  auto tupleValidityCheck = dataStructure.validateNumberOfTuples(inputDataPaths);
-  if(!tupleValidityCheck)
+  // Execution copies tuple i of each selected array for source vertex i, so every array needs exactly one tuple per
+  // source vertex. Total tuple counts are compared, so an array at any path or with a multidimensional tuple shape works.
+  const usize sourceVertexCount = dataStructure.getDataRefAs<INodeGeometry0D>(srcGeomPath).getNumberOfVertices();
+  for(const auto& inputDataPath : inputDataPaths)
   {
-    return {.output_actions =
-                MakeErrorResult<OutputActions>(-3002, fmt::format("The following DataArrays all must have equal numbers of tuples but this was not satisfied.\n{}", tupleValidityCheck.error()))};
+    const usize tupleCount = dataStructure.getDataRefAs<IDataArray>(inputDataPath).getNumberOfTuples();
+    if(tupleCount != sourceVertexCount)
+    {
+      return {.output_actions = MakeErrorResult<OutputActions>(
+                  -3002, fmt::format("Array at path '{}' has {} tuples. Each array to interpolate must have one tuple per vertex of the source geometry '{}', which has {} vertices.",
+                                     inputDataPath.toString(), tupleCount, srcGeomPath.toString(), sourceVertexCount))};
+    }
   }
 
   const auto* destGeometryPtr = dataStructure.getDataAs<INodeGeometry0D>(destGeomPath);
@@ -132,7 +139,8 @@ IFilter::PreflightResult InterpolateValuesToUnstructuredGridFilter::preflightImp
     const auto* inputArrayPtr = dataStructure.getDataAs<IDataArray>(inputDataPath);
     DataPath outputDataPath = interpolatedAttrMatrixPath.createChildPath(inputDataPath.getTargetName());
 
-    auto createArrayAction = std::make_unique<CreateArrayAction>(inputArrayPtr->getDataType(), std::vector<usize>{destGeometryPtr->getNumberOfVertices()}, std::vector<usize>{1}, outputDataPath);
+    auto createArrayAction =
+        std::make_unique<CreateArrayAction>(inputArrayPtr->getDataType(), std::vector<usize>{destGeometryPtr->getNumberOfVertices()}, inputArrayPtr->getComponentShape(), outputDataPath);
     actions.appendAction(std::move(createArrayAction));
   }
 
