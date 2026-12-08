@@ -437,9 +437,9 @@ bool MergeColonies::determineGrouping(int32 referenceFeature, int32 neighborFeat
   // The phase is valid for both features and the neighbor feature has not been grouped yet.
   if(m_FeatureParentIds[neighborFeature] == -1 && m_FeaturePhases[referenceFeature] > 0 && m_FeaturePhases[neighborFeature] > 0)
   {
-    usize avgQuatIdx = referenceFeature * 4;
+    usize avgQuatIdx = static_cast<usize>(referenceFeature) * 4;
     const ebsdlib::QuatD q1(m_AvgQuats[avgQuatIdx], m_AvgQuats[avgQuatIdx + 1], m_AvgQuats[avgQuatIdx + 2], m_AvgQuats[avgQuatIdx + 3]);
-    avgQuatIdx = neighborFeature * 4;
+    avgQuatIdx = static_cast<usize>(neighborFeature) * 4;
     const ebsdlib::QuatD q2(m_AvgQuats[avgQuatIdx], m_AvgQuats[avgQuatIdx + 1], m_AvgQuats[avgQuatIdx + 2], m_AvgQuats[avgQuatIdx + 3]);
 
     // Make sure both features are of the same Laue class and the Laue class is hexagonal

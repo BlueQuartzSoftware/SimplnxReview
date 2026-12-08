@@ -48,7 +48,7 @@ Result<> ComputeMicroTextureRegions::operator()()
   std::vector<float32> microTextureRegionZMins(numMicroTextureRegions, spacing[2] * static_cast<float32>(zPoints));
   std::vector<float32> microTextureRegionZMaxs(numMicroTextureRegions, 0.0f);
 
-  std::for_each(featureIds.begin(), featureIds.end(), [&microTextureRegionNumCells](const int32 id) mutable { microTextureRegionNumCells[id].inc(); });
+  std::ranges::for_each(featureIds, [&microTextureRegionNumCells](const int32 id) mutable { microTextureRegionNumCells[id].inc(); });
 
   ThrottledMessageHandler progressThrottle(m_MessageHandler);
   progressThrottle.reset(zPoints, "Finding MicroTexture Region Bounds");

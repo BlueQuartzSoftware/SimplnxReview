@@ -99,11 +99,11 @@ Result<> ComputeSaltykovSizes::operator()()
   // transfer equivalent diameters to a std::vector
   std::copy(equivalentDiameters.begin() + 1, equivalentDiameters.end(), sortedEquivDiams.begin());
 
-  std::sort(sortedEquivDiams.begin(), sortedEquivDiams.end(), std::less<>());
+  std::ranges::sort(sortedEquivDiams, std::less<>());
 
   // find the min and max
-  float32 minEqDia = *std::min_element(sortedEquivDiams.begin(), sortedEquivDiams.end());
-  float32 maxEqDia = *std::max_element(sortedEquivDiams.begin(), sortedEquivDiams.end());
+  float32 minEqDia = *std::ranges::min_element(sortedEquivDiams);
+  float32 maxEqDia = *std::ranges::max_element(sortedEquivDiams);
 
   //  for(usize i = 0; i < numFeatures - 1; i++)
   //  {
@@ -155,13 +155,12 @@ Result<> ComputeSaltykovSizes::operator()()
     for(int32 i = 0; i < numberOfBins; i++)
     {
       temp.resize(0);
-      std::copy(std::lower_bound(sortedEquivDiams.begin(), sortedEquivDiams.end(), binLength * i), std::upper_bound(sortedEquivDiams.begin(), sortedEquivDiams.end(), binLength * (i + 1)),
-                std::back_inserter(temp));
+      std::copy(std::ranges::lower_bound(sortedEquivDiams, binLength * i), std::ranges::upper_bound(sortedEquivDiams, binLength * (i + 1)), std::back_inserter(temp));
       binLengths[i] = temp.size();
       //      iter++;
     }
 
-    std::reverse(binLengths.begin(), binLengths.end());
+    std::ranges::reverse(binLengths);
 
     // For formal Saltykov we start at the largest bin then unfold our
     // way down to the smallest bin which is why the loop is set up
@@ -178,7 +177,7 @@ Result<> ComputeSaltykovSizes::operator()()
       saltykovLength += saltykovBinLengths[i - 1];
     }
 
-    std::reverse(saltykovBinLengths.begin(), saltykovBinLengths.end());
+    std::ranges::reverse(saltykovBinLengths);
 
     // if the number of features to be sampled from the Saltykov
     // bins (saltykovLength) is not = the number of features
@@ -265,7 +264,7 @@ Result<> ComputeSaltykovSizes::operator()()
     }
 
     // sort the Saltykov eq dia's into ascending order, so they can be matched up with their feature eq dia pair
-    std::sort(saltykovEquivalentDiameters.begin(), saltykovEquivalentDiameters.end(), std::less<>());
+    std::ranges::sort(saltykovEquivalentDiameters, std::less<>());
 
     // this nested loop matches the Saltykov eq dia's with the feature eq dia's in ascending order
     progressThrottle.reset(numFeatures > 1 ? numFeatures - 1 : 0, "Matching Saltykov Diameters");
