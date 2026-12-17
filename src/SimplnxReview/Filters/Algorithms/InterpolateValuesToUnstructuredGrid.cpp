@@ -33,7 +33,6 @@ public:
   , m_ShouldCancel(shouldCancel)
   {
   }
-  virtual ~CalculateClosestVerticesImpl() = default;
 
   void generate(size_t start, size_t end) const
   {

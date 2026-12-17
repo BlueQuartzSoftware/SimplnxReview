@@ -22,12 +22,7 @@ namespace
 // Cells are far too small a unit to report or poll cancellation on individually. The stride is the
 // outer work unit for the whole-volume passes below.
 constexpr usize k_ProgressCellStride = 65536;
-} // namespace
-using LaueOpsShPtrType = std::shared_ptr<ebsdlib::LaueOps>;
-using LaueOpsContainer = std::vector<LaueOpsShPtrType>;
 
-namespace
-{
 const float64 k_Unit110 = 1.0 / std::numbers::sqrt2;
 const float64 k_Unit111 = std::numbers::inv_sqrt3;
 const float64 k_Unit1121 = 1.0 / std::sqrt(6.0);
