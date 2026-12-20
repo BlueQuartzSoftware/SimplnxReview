@@ -41,8 +41,18 @@ public:
 
   Result<> operator()()
   {
-    usize numFeatures = m_FeatureParentIds.getNumberOfTuples();
-    usize newNumFeatures = m_NumFeaturesPerParent.getNumberOfTuples();
+    auto numFeaturesResult = ResolveTupleCount(m_FeatureParentIds.getNumberOfTuples(), m_FeatureParentIds.getName());
+    if(numFeaturesResult.invalid())
+    {
+      return ConvertResult(std::move(numFeaturesResult));
+    }
+    const usize numFeatures = numFeaturesResult.value();
+    auto newNumFeaturesResult = ResolveTupleCount(m_NumFeaturesPerParent.getNumberOfTuples(), m_NumFeaturesPerParent.getName());
+    if(newNumFeaturesResult.invalid())
+    {
+      return ConvertResult(std::move(newNumFeaturesResult));
+    }
+    const usize newNumFeatures = newNumFeaturesResult.value();
 
     std::vector<int32> numUnbiasedFeaturesPerParent(1, 0);
 

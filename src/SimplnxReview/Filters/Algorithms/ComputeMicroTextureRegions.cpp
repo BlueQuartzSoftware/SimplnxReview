@@ -34,7 +34,12 @@ Result<> ComputeMicroTextureRegions::operator()()
   auto& featureIds = m_DataStructure.getDataRefAs<Int32ArrayType>(m_InputValues->feature_ids_array_path);
   auto& microTextureRegionNumCells = m_DataStructure.getDataRefAs<Int32ArrayType>(m_InputValues->micro_texture_region_num_cells_array_path);
 
-  usize numMicroTextureRegions = microTextureRegionNumCells.getNumberOfTuples();
+  auto numMicroTextureRegionsResult = ResolveTupleCount(microTextureRegionNumCells.getNumberOfTuples(), microTextureRegionNumCells.getName());
+  if(numMicroTextureRegionsResult.invalid())
+  {
+    return ConvertResult(std::move(numMicroTextureRegionsResult));
+  }
+  const usize numMicroTextureRegions = numMicroTextureRegionsResult.value();
 
   usize xPoints = imageGeom.getNumXCells();
   usize yPoints = imageGeom.getNumYCells();
