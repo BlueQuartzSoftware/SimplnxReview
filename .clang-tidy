@@ -18,7 +18,6 @@
 #                                                   change what is written to .dream3d/HDF5 files.
 #   misc-no-recursion                              : DataStructure/group traversal is naturally recursive and bounded.
 # nxcleanup P4 check bugprone-chained-comparison
-# nxcleanup P4 check bugprone-narrowing-conversions
 # nxcleanup P4 check cppcoreguidelines-avoid-do-while
 # nxcleanup P4 check cppcoreguidelines-narrowing-conversions
 # nxcleanup P4 check readability-identifier-length
@@ -35,7 +34,7 @@ Checks: -abseil-*, bugprone-*, -bugprone-easily-swappable-parameters, -boost-*, 
   -modernize-use-nodiscard, -modernize-use-auto, -mpi-*, -objc-*, -openmp-*, performance-*,
   -performance-enum-size, -portability-*, readability-*, -readability-function-cognitive-complexity,
   -readability-function-size, -readability-math-missing-parentheses, -readability-uppercase-literal-suffix,
-  -readability-magic-numbers,-bugprone-chained-comparison,-bugprone-narrowing-conversions,-cppcoreguidelines-avoid-do-while,-cppcoreguidelines-narrowing-conversions,-readability-identifier-length,-misc-const-correctness,-misc-include-cleaner
+  -readability-magic-numbers,-bugprone-chained-comparison,-cppcoreguidelines-avoid-do-while,-cppcoreguidelines-narrowing-conversions,-readability-identifier-length,-misc-const-correctness,-misc-include-cleaner
 WarningsAsErrors: '*'
 HeaderFilterRegex: .*/SimplnxReview/(src|test|wrapping)/.*\.(h|hpp)$
 ExcludeHeaderFilterRegex: .*/3rd[Pp]arty/.*

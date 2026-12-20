@@ -25,7 +25,7 @@ int32 DoSaltykov(std::vector<int32> nA, float32 DMax, int32 k)
     i++;
   }
 
-  temp1 /= (DMax / k);
+  temp1 /= (DMax / static_cast<float32>(k));
   return static_cast<int32>(std::round(temp1));
 }
 
@@ -155,8 +155,9 @@ Result<> ComputeSaltykovSizes::operator()()
     for(int32 i = 0; i < numberOfBins; i++)
     {
       temp.resize(0);
-      std::copy(std::ranges::lower_bound(sortedEquivDiams, binLength * i), std::ranges::upper_bound(sortedEquivDiams, binLength * (i + 1)), std::back_inserter(temp));
-      binLengths[i] = temp.size();
+      std::copy(std::ranges::lower_bound(sortedEquivDiams, binLength * static_cast<float32>(i)), std::ranges::upper_bound(sortedEquivDiams, binLength * static_cast<float32>(i + 1)),
+                std::back_inserter(temp));
+      binLengths[i] = static_cast<int32>(temp.size());
       //      iter++;
     }
 
@@ -194,7 +195,7 @@ Result<> ComputeSaltykovSizes::operator()()
     if(saltykovLength != numFeatures - 1)
     {
       // better minimum formula
-      difference = saltykovLength - (numFeatures - 1);
+      difference = static_cast<int32>(saltykovLength - (numFeatures - 1));
       if(attempts >= maxAttempts && difference < 0)
       {
         for(int32 i = 0; i > difference; i--)
@@ -209,7 +210,7 @@ Result<> ComputeSaltykovSizes::operator()()
           if(saltykovBinLengths[binToAddTo] < 1)
           {
             saltykovBinLengths[binToAddTo]++;
-            saltykovLength = numFeatures - 1;
+            saltykovLength = static_cast<int32>(numFeatures - 1);
           }
           else
           {
@@ -233,7 +234,7 @@ Result<> ComputeSaltykovSizes::operator()()
           numberOfBins1 = numberOfBins;
           saltykovLength2 = saltykovLength1;
           saltykovLength1 = saltykovLength;
-          numberOfBins = ForwardDifference(numFeatures - 1, saltykovLength2, saltykovLength1, numberOfBins2, numberOfBins1);
+          numberOfBins = ForwardDifference(static_cast<int32>(numFeatures - 1), saltykovLength2, saltykovLength1, numberOfBins2, numberOfBins1);
         }
 
         // in case the number of bins is less than 1
