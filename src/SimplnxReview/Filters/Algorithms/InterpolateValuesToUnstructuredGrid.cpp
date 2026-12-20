@@ -36,6 +36,7 @@ public:
 
   void generate(size_t start, size_t end) const
   {
+    const usize sourceVertices = m_SrcGeometry.getNumberOfVertices();
     usize counter = 0;
     // A count stride keeps the seam out of the per-vertex hot path. The throttle behind the seam
     // decides when a message is actually due, so this loop never reads the clock.
@@ -57,7 +58,7 @@ public:
       Vec3<float32> destVertexCoord = m_DestGeometry.getVertexCoordinate(destVertexId);
       usize closestVertexId = 0;
       float32 closestDist = std::numeric_limits<float32>::max();
-      for(usize srcVertexId = 0; srcVertexId < m_SrcGeometry.getNumberOfVertices(); srcVertexId++)
+      for(usize srcVertexId = 0; srcVertexId < sourceVertices; srcVertexId++)
       {
         Vec3<float32> srcVertexCoord = m_SrcGeometry.getVertexCoordinate(srcVertexId);
         float32 dist = DistBetweenPoints(srcVertexCoord, destVertexCoord);
@@ -134,15 +135,35 @@ Result<> InterpolateValuesToUnstructuredGrid::operator()()
   auto& srcGeometry = m_DataStructure.getDataRefAs<INodeGeometry0D>(m_InputValues->source_geom_path);
   auto& destGeometry = m_DataStructure.getDataRefAs<INodeGeometry0D>(m_InputValues->destination_geom_path);
 
-  std::vector<usize> closestSrcIds(destGeometry.getNumberOfVertices());
+  for(const auto* geometryPtr : {&srcGeometry, &destGeometry})
+  {
+    if(const auto* verticesPtr = geometryPtr->getVertices(); verticesPtr != nullptr)
+    {
+      auto count = ResolveTupleCount(verticesPtr->getNumberOfTuples(), verticesPtr->getName());
+      if(count.invalid())
+      {
+        return ConvertResult(std::move(count));
+      }
+    }
+  }
+  for(const auto& path : m_InputValues->input_data_paths)
+  {
+    auto count = ResolveTupleCount(m_DataStructure.getDataRefAs<IDataArray>(path).getNumberOfTuples(), path.toString());
+    if(count.invalid())
+    {
+      return ConvertResult(std::move(count));
+    }
+  }
+  const usize destinationVertices = destGeometry.getNumberOfVertices();
+  std::vector<usize> closestSrcIds(destinationVertices);
 
   // set up thread-safe messenger
-  m_TotalElements = destGeometry.getNumberOfVertices();
+  m_TotalElements = destinationVertices;
   m_Throttle.reset(m_TotalElements, "Calculating Closest Vertices");
 
   // Parallel algorithm to calculate closest vertices
   ParallelDataAlgorithm dataAlg;
-  dataAlg.setRange(0ULL, destGeometry.getNumberOfVertices());
+  dataAlg.setRange(0ULL, destinationVertices);
   dataAlg.execute(CalculateClosestVerticesImpl(this, srcGeometry, destGeometry, closestSrcIds, m_MessageHandler, m_ShouldCancel));
   if(m_ShouldCancel)
   {

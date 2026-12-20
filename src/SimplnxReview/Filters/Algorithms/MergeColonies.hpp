@@ -60,7 +60,7 @@ public:
   Result<> operator()();
 
 protected:
-  int getSeed(int32 newFid);
+  int getSeed(int32 newFid, usize numFeatures);
   bool determineGrouping(int32 referenceFeature, int32 neighborFeature, int32 newFid) const;
   Result<> execute();
   static bool GrowPatch(int32 currentPatch);

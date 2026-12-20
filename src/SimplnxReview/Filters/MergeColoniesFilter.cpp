@@ -134,22 +134,23 @@ IFilter::PreflightResult MergeColoniesFilter::preflightImpl(const DataStructure&
   PreflightResult preflightResult;
   nx::core::Result<OutputActions> resultOutputActions;
   std::vector<PreflightValue> preflightUpdatedValues;
+  const TupleShapeType parentShape({0});
 
   // Create the CreateArray action and add it to the resultOutputActions object
   {
-    auto action = std::make_unique<CreateAttributeMatrixAction>(pCellFeatureAMPathValue, std::vector<usize>{0});
+    auto action = std::make_unique<CreateAttributeMatrixAction>(pCellFeatureAMPathValue, parentShape);
     resultOutputActions.value().appendAction(std::move(action));
   }
 
   // Create the CreateArray action and add it to the resultOutputActions object
   {
-    auto action = std::make_unique<CreateArrayAction>(DataType::boolean, std::vector<usize>{0}, std::vector<usize>{1}, pCellFeatureAMPathValue.createChildPath(pActiveNameValue));
+    auto action = std::make_unique<CreateArrayAction>(DataType::boolean, parentShape, std::vector<usize>{1}, pCellFeatureAMPathValue.createChildPath(pActiveNameValue));
     resultOutputActions.value().appendAction(std::move(action));
   }
 
   // Create the CreateArray action and add it to the resultOutputActions object
   {
-    std::vector<usize> tupDims = dataStructure.getDataAs<IArray>(pFeaturePhasesPathValue)->getTupleShape();
+    const auto tupDims = dataStructure.getDataRefAs<IArray>(pFeaturePhasesPathValue).getTupleShape();
     DataPath featureParentIdsPath = pFeaturePhasesPathValue.replaceName(pFeatureParentIdsNameValue);
     auto action = std::make_unique<CreateArrayAction>(DataType::int32, tupDims, std::vector<usize>{1}, featureParentIdsPath);
     resultOutputActions.value().appendAction(std::move(action));
@@ -157,7 +158,7 @@ IFilter::PreflightResult MergeColoniesFilter::preflightImpl(const DataStructure&
 
   // Create the CreateArray action and add it to the resultOutputActions object
   {
-    std::vector<usize> tupDims = dataStructure.getDataAs<IArray>(pFeatureIdsPathValue)->getTupleShape();
+    const auto tupDims = dataStructure.getDataRefAs<IArray>(pFeatureIdsPathValue).getTupleShape();
     DataPath cellParentIdsPath = pFeatureIdsPathValue.replaceName(pCellParentIdsNameValue);
     auto action = std::make_unique<CreateArrayAction>(DataType::int32, tupDims, std::vector<usize>{1}, cellParentIdsPath);
     resultOutputActions.value().appendAction(std::move(action));
