@@ -184,10 +184,14 @@ Result<> MergeColonies::execute()
   const usize numFeatures = numFeaturesResult.value();
   while(featureSeed >= 0)
   {
-    parentCount++;
-    featureSeed = getSeed(parentCount, numFeatures);
+    if(m_ShouldCancel)
+    {
+      return {};
+    }
+    featureSeed = getSeed(parentCount + 1, numFeatures);
     if(featureSeed >= 0)
     {
+      ++parentCount;
       groupList.push_back(featureSeed);
       // Loop over the current `groupList` vector which can grow during the looping
       for(std::vector<int32>::size_type j = 0; j < groupList.size(); j++)
@@ -271,7 +275,9 @@ Result<> MergeColonies::execute()
     }
     groupList.clear();
   }
-  return {};
+  // Resolve the parent table after the final seed, including the background row.
+  auto& parents = m_DataStructure.getDataRefAs<AttributeMatrix>(m_InputValues->cell_feature_am_path);
+  return parents.resizeTuples({static_cast<usize>(parentCount) + 1});
 }
 
 // -----------------------------------------------------------------------------
@@ -291,12 +297,12 @@ Result<> MergeColonies::operator()()
 
   // The main algorithm is in the 'execute()' method
   Result<> result = execute();
-  if(result.invalid())
+  if(result.invalid() || m_ShouldCancel)
   {
     return result;
   }
 
-  auto active = m_DataStructure.getDataRefAs<BoolArrayType>(m_InputValues->active_path);
+  const auto& active = m_DataStructure.getDataRefAs<BoolArrayType>(m_InputValues->active_path);
 
   auto totalFeaturesResult = ResolveTupleCount(active.getNumberOfTuples(), active.getName());
   if(totalFeaturesResult.invalid())
@@ -430,13 +436,9 @@ int32 MergeColonies::getSeed(int32 newFid, usize numFeatures)
     counter++;
   }
 
-  // Resize the created Feature Attribute Matrix
   if(featureIdSeed >= 0)
   {
     m_FeatureParentIds[featureIdSeed] = newFid;
-    const std::vector<usize> tDims = {static_cast<usize>(newFid + 1)};
-    AttributeMatrix& amRef = m_DataStructure.getDataRefAs<AttributeMatrix>(m_InputValues->cell_feature_am_path);
-    Result<> result = amRef.resizeTuples(tDims);
   }
   return featureIdSeed;
 }

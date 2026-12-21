@@ -29,6 +29,10 @@ The list of *special* misorientations can be found in the paper by Germain et al
 | 63.262 | d2 at 72.73 degrees from c in the plane of (a2,c) |
 | 90     | d3 at 5.26 degrees from a2 in the basal plane     |
 
+### Output size during preflight
+
+The cell and feature parent ID arrays keep the dimensions of the corresponding inputs. The number of parents depends on the grouping. Preflight shows **Execution-dependent** for the parent Attribute Matrix and its Active array.
+
 % Auto generated parameter table will be inserted here
 
 ## References
