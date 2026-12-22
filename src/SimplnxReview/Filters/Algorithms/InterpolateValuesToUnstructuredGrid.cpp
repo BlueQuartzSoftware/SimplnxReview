@@ -13,7 +13,7 @@ namespace
 {
 float32 DistBetweenPoints(const Vec3<float32>& srcPoint, const Vec3<float32>& destPoint)
 {
-  return powf(destPoint[0] - srcPoint[0], 2.0f) + pow(destPoint[1] - srcPoint[1], 2.0f) + pow(destPoint[2] - srcPoint[2], 2.0f);
+  return static_cast<float32>(powf(destPoint[0] - srcPoint[0], 2.0f) + pow(destPoint[1] - srcPoint[1], 2.0f) + pow(destPoint[2] - srcPoint[2], 2.0f));
 }
 
 /**
