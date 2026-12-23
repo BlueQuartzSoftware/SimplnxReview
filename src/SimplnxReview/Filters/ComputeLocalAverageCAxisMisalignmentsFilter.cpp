@@ -151,7 +151,7 @@ IFilter::PreflightResult ComputeLocalAverageCAxisMisalignmentsFilter::preflightI
   else
   {
     {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_AvgCAxisMisalignmentsPath);
+      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, TupleShapeType({1}), std::vector<usize>{1}, ::k_AvgCAxisMisalignmentsPath);
       resultOutputActions.value().appendAction(std::move(createArrayAction));
     }
     {
@@ -160,7 +160,7 @@ IFilter::PreflightResult ComputeLocalAverageCAxisMisalignmentsFilter::preflightI
     }
 
     {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_LocalCAxisMisalignmentsPath);
+      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, TupleShapeType({1}), std::vector<usize>{1}, ::k_LocalCAxisMisalignmentsPath);
       resultOutputActions.value().appendAction(std::move(createArrayAction));
     }
     {
@@ -179,7 +179,7 @@ IFilter::PreflightResult ComputeLocalAverageCAxisMisalignmentsFilter::preflightI
   else
   {
     {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_NeighborListPath);
+      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, TupleShapeType({1}), std::vector<usize>{1}, ::k_NeighborListPath);
       resultOutputActions.value().appendAction(std::move(createArrayAction));
     }
     {
@@ -188,7 +188,7 @@ IFilter::PreflightResult ComputeLocalAverageCAxisMisalignmentsFilter::preflightI
     }
 
     {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_CAxisMisalignmentListPath);
+      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, TupleShapeType({1}), std::vector<usize>{1}, ::k_CAxisMisalignmentListPath);
       resultOutputActions.value().appendAction(std::move(createArrayAction));
     }
     {
@@ -197,7 +197,7 @@ IFilter::PreflightResult ComputeLocalAverageCAxisMisalignmentsFilter::preflightI
     }
 
     {
-      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, std::vector<usize>{1}, std::vector<usize>{1}, ::k_UnbiasedLocalCAxisMisalignmentsPath);
+      auto createArrayAction = std::make_unique<CreateArrayAction>(DataType::float32, TupleShapeType({1}), std::vector<usize>{1}, ::k_UnbiasedLocalCAxisMisalignmentsPath);
       resultOutputActions.value().appendAction(std::move(createArrayAction));
     }
     {

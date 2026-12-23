@@ -108,20 +108,35 @@ IFilter::PreflightResult InterpolateValuesToUnstructuredGridFilter::preflightImp
 
   // Execution copies tuple i of each selected array for source vertex i, so every array needs exactly one tuple per
   // source vertex. Total tuple counts are compared, so an array at any path or with a multidimensional tuple shape works.
-  const usize sourceVertexCount = dataStructure.getDataRefAs<INodeGeometry0D>(srcGeomPath).getNumberOfVertices();
-  for(const auto& inputDataPath : inputDataPaths)
+  // Preserve the geometry's missing-list behavior, but query a present list before reducing it to a count.
+  const auto vertexCount = [](const INodeGeometry0D& geometry) -> TupleCountType {
+    const auto* verticesPtr = geometry.getVertices();
+    return verticesPtr == nullptr ? TupleCountType{KnownTupleCount{geometry.getNumberOfVertices()}} : verticesPtr->getNumberOfTuples();
+  };
+  const auto sourceVertexCount = vertexCount(dataStructure.getDataRefAs<INodeGeometry0D>(srcGeomPath));
+  if(!sourceVertexCount.has_value())
   {
-    const usize tupleCount = dataStructure.getDataRefAs<IDataArray>(inputDataPath).getNumberOfTuples();
-    if(tupleCount != sourceVertexCount)
+    const auto comparison = dataStructure.validateNumberOfTuples(inputDataPaths);
+    if(comparison.invalid())
     {
-      return {.output_actions = MakeErrorResult<OutputActions>(
-                  -3002, fmt::format("Array at path '{}' has {} tuples. Each array to interpolate must have one tuple per vertex of the source geometry '{}', which has {} vertices.",
-                                     inputDataPath.toString(), tupleCount, srcGeomPath.toString(), sourceVertexCount))};
+      return {.output_actions = MakeErrorResult<OutputActions>(-3002, comparison.errors().front().message)};
     }
   }
-
-  const auto* destGeometryPtr = dataStructure.getDataAs<INodeGeometry0D>(destGeomPath);
-
+  else
+  {
+    for(const auto& inputDataPath : inputDataPaths)
+    {
+      const auto tupleCount = dataStructure.getDataRefAs<IDataArray>(inputDataPath).getNumberOfTuples();
+      if(tupleCount.has_value() && tupleCount->value != sourceVertexCount->value)
+      {
+        return {.output_actions = MakeErrorResult<OutputActions>(
+                    -3002, fmt::format("Array at path '{}' has {} tuples. Each array to interpolate must have one tuple per vertex of the source geometry '{}', which has {} vertices.",
+                                       inputDataPath.toString(), tupleCount->value, srcGeomPath.toString(), sourceVertexCount->value))};
+      }
+    }
+  }
+  const auto destinationCount = vertexCount(dataStructure.getDataRefAs<INodeGeometry0D>(destGeomPath));
+  const auto destinationShape = destinationCount.has_value() ? TupleShapeType({destinationCount->value}) : TupleShapeType::ExecutionDependent();
   DataPath interpolatedAttrMatrixPath;
   if(useExistingAttrMatrix)
   {
@@ -130,17 +145,16 @@ IFilter::PreflightResult InterpolateValuesToUnstructuredGridFilter::preflightImp
   else
   {
     interpolatedAttrMatrixPath = destGeomPath.createChildPath(createdAttrMatrixName);
-    auto createAttrMatrixAction = std::make_unique<CreateAttributeMatrixAction>(interpolatedAttrMatrixPath, std::vector<usize>{destGeometryPtr->getNumberOfVertices()});
+    auto createAttrMatrixAction = std::make_unique<CreateAttributeMatrixAction>(interpolatedAttrMatrixPath, destinationShape);
     actions.appendAction(std::move(createAttrMatrixAction));
   }
 
   for(const auto& inputDataPath : inputDataPaths)
   {
-    const auto* inputArrayPtr = dataStructure.getDataAs<IDataArray>(inputDataPath);
+    const auto& inputArray = dataStructure.getDataRefAs<IDataArray>(inputDataPath);
     DataPath outputDataPath = interpolatedAttrMatrixPath.createChildPath(inputDataPath.getTargetName());
 
-    auto createArrayAction =
-        std::make_unique<CreateArrayAction>(inputArrayPtr->getDataType(), std::vector<usize>{destGeometryPtr->getNumberOfVertices()}, inputArrayPtr->getComponentShape(), outputDataPath);
+    auto createArrayAction = std::make_unique<CreateArrayAction>(inputArray.getDataType(), destinationShape, inputArray.getComponentShape(), outputDataPath);
     actions.appendAction(std::move(createArrayAction));
   }
 

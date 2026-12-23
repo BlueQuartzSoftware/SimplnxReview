@@ -84,7 +84,12 @@ Result<> ComputeSaltykovSizes::operator()()
   float64 randomFraction = 0.0;
   int32 difference = 0;
 
-  usize numFeatures = equivalentDiameters.getNumberOfTuples();
+  auto numFeaturesResult = ResolveTupleCount(equivalentDiameters.getNumberOfTuples(), equivalentDiameters.getName());
+  if(numFeaturesResult.invalid())
+  {
+    return ConvertResult(std::move(numFeaturesResult));
+  }
+  const usize numFeatures = numFeaturesResult.value();
 
   std::vector<int32> binLengths(numberOfBins, 0);
 
