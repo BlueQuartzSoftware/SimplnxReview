@@ -121,30 +121,10 @@ IFilter::PreflightResult InterpolateValuesToUnstructuredGridFilter::preflightImp
   const auto sourceCount = sourceVertices.getNumberOfTuples();
   const auto sourceRows = sourceMatrixPtr != nullptr ? sourceMatrixPtr->getNumberOfTuples() : std::nullopt;
   const auto knownSource = sourceCount.has_value() ? sourceCount : sourceRows;
-  const DataPath* firstKnownPtr = nullptr;
-  TupleCountType firstCount;
-  for(const auto& path : inputDataPaths)
+  auto sourceResult = ValidateMeshTupleCounts(dataStructure, srcGeomPath, sourceVertices, sourceMatrixPtr, inputDataPaths, k_SourceCountMismatch);
+  if(sourceResult.invalid())
   {
-    auto result = ValidateMeshTupleCount(dataStructure, srcGeomPath, sourceVertices, sourceMatrixPtr, path, k_SourceCountMismatch);
-    if(result.invalid())
-    {
-      return {.output_actions = ConvertInvalidResult<OutputActions>(std::move(result))};
-    }
-    // With neither mesh count available, independently selected arrays must still agree.
-    if(!knownSource.has_value())
-    {
-      const auto count = dataStructure.getDataRefAs<IDataArray>(path).getNumberOfTuples();
-      if(firstKnownPtr == nullptr && count.has_value())
-      {
-        firstKnownPtr = &path;
-        firstCount = count;
-      }
-      else if(firstKnownPtr != nullptr && CompareTupleCounts(std::array{firstCount, count}) == ShapeComparison::Different)
-      {
-        return MakePreflightErrorResult(k_SourceCountMismatch, fmt::format("Array '{}' has {} tuples and '{}' has {}. Select one tuple per source vertex in both arrays.", firstKnownPtr->toString(),
-                                                                           FormatTupleCount(firstCount), path.toString(), FormatTupleCount(count)));
-      }
-    }
+    return {.output_actions = ConvertInvalidResult<OutputActions>(std::move(sourceResult))};
   }
 
   const auto& destination = dataStructure.getDataRefAs<INodeGeometry0D>(destGeomPath);
