@@ -6,6 +6,7 @@
 #include "simplnx/DataStructure/DataPath.hpp"
 #include "simplnx/DataStructure/DataStore.hpp"
 #include "simplnx/DataStructure/Geometry/VertexGeom.hpp"
+#include "simplnx/Filter/Actions/CreateArrayAction.hpp"
 #include "simplnx/UnitTest/PendingDataStore.hpp"
 #include "simplnx/UnitTest/UnitTestCommon.hpp"
 
@@ -204,7 +205,7 @@ TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: arrays need
     REQUIRE(errors[0].code == -3002);
     CHECK(errors[0].message.find(offendingPath.toString()) != std::string::npos);
     CHECK(errors[0].message.find(fmt::format("has {} tuples", tupleCount)) != std::string::npos);
-    CHECK(errors[0].message.find("which has 2 vertices") != std::string::npos);
+    CHECK(errors[0].message.find("Geometry 'Source' requires 2 tuples") != std::string::npos);
   };
 
   SECTION("One short array")
@@ -246,4 +247,142 @@ TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: arrays need
     REQUIRE(RequireTupleCount(rootOutput.getNumberOfTuples()) == 1);
     CHECK(rootOutput[0] == 7.0F);
   }
+}
+
+TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: destination shape follows its owner", "[SimplnxReview][InterpolateValuesToUnstructuredGridFilter]")
+{
+  DataStructure data;
+  CreateVertexGeometry(data, "Source", {0, 0, 0});
+  CreateVertexGeometry(data, "Destination", {0, 0, 0, 1, 1, 1});
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "Values", {1}, {1}) != nullptr);
+  const bool existing = GENERATE(false, true);
+  const bool pending = GENERATE(false, true);
+  const auto shape = pending ? TupleShapeType::ExecutionDependent() : TupleShapeType({1, 2});
+  auto args = MakeArguments({DataPath({"Values"})});
+  const DataPath matrix = existing ? DataPath({"Output"}) : DataPath({"Destination", "Interpolated Data"});
+  if(existing)
+  {
+    REQUIRE(AttributeMatrix::Create(data, "Output", shape) != nullptr);
+    args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_UseExistingAttrMatrix_Key, true);
+    args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_ExistingAttrMatrixPath_Key, matrix);
+  }
+  else
+  {
+    auto* meshPtr = data.getDataAs<VertexGeom>(DataPath({"Destination"}));
+    REQUIRE(meshPtr != nullptr);
+    const DataPath points({"Destination", "Other Points"});
+    const auto created = CreateArrayAction(DataType::float32, shape, {3}, points).apply(data, IDataAction::Mode::Execute);
+    SIMPLNX_RESULT_REQUIRE_VALID(created);
+    meshPtr->setVertexListId(data.getId(points));
+  }
+
+  const InterpolateValuesToUnstructuredGridFilter filter;
+  const auto preview = filter.preflight(data, args);
+  SIMPLNX_RESULT_REQUIRE_VALID(preview.output_actions);
+  DataStructure snapshot = data;
+  const auto applied = preview.output_actions.value().applyAll(snapshot, IDataAction::Mode::Preflight);
+  SIMPLNX_RESULT_REQUIRE_VALID(applied);
+  const auto* valuesPtr = snapshot.getDataAs<Float32ArrayType>(matrix.createChildPath("Values"));
+  REQUIRE(valuesPtr != nullptr);
+  if(pending)
+  {
+    CHECK_FALSE(valuesPtr->getNumberOfTuples().has_value());
+    const auto execution = filter.execute(data, args);
+    SIMPLNX_RESULT_REQUIRE_INVALID(execution.result);
+    REQUIRE(execution.result.errors().size() == 1);
+    CHECK(execution.result.errors().front().code == TupleShapeType::k_UnresolvedCount);
+  }
+  else
+  {
+    CHECK(valuesPtr->getTupleShape().compareShape(shape) == ShapeComparison::Equal);
+    const auto execution = filter.execute(data, args);
+    SIMPLNX_RESULT_REQUIRE_VALID(execution.result);
+    const auto* outputPtr = data.getDataAs<Float32ArrayType>(matrix.createChildPath("Values"));
+    REQUIRE(outputPtr != nullptr);
+    CHECK(outputPtr->getTupleShape().compareShape(shape) == ShapeComparison::Equal);
+  }
+}
+
+TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: known constraints survive pending vertices", "[SimplnxReview][InterpolateValuesToUnstructuredGridFilter]")
+{
+  DataStructure data;
+  CreateVertexGeometry(data, "Source", {0, 0, 0});
+  CreateVertexGeometry(data, "Destination", {0, 0, 0});
+  const bool source = GENERATE(true, false);
+  const DataPath path({source ? "Source" : "Destination"});
+  auto* meshPtr = data.getDataAs<VertexGeom>(path);
+  REQUIRE(meshPtr != nullptr);
+  const auto points = path.createChildPath("Pending Points");
+  const auto created = CreateArrayAction(DataType::float32, TupleShapeType::ExecutionDependent(), {3}, points).apply(data, IDataAction::Mode::Execute);
+  SIMPLNX_RESULT_REQUIRE_VALID(created);
+  meshPtr->setVertexListId(data.getId(points));
+  const usize rows = source ? 2 : 1;
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "Values", {rows}, {1}) != nullptr);
+  auto args = MakeArguments({DataPath({"Values"})});
+  if(!source)
+  {
+    REQUIRE(AttributeMatrix::Create(data, "Output", TupleShapeType({2})) != nullptr);
+    args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_UseExistingAttrMatrix_Key, true);
+    args.insertOrAssign(InterpolateValuesToUnstructuredGridFilter::k_ExistingAttrMatrixPath_Key, DataPath({"Output"}));
+  }
+  const auto result = InterpolateValuesToUnstructuredGridFilter{}.preflight(data, args);
+  SIMPLNX_RESULT_REQUIRE_INVALID(result.output_actions);
+  REQUIRE(result.output_actions.errors().size() == 1);
+  CHECK(result.output_actions.errors().front().code == (source ? -3002 : -3003));
+}
+
+TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: an empty destination needs no nearest vertex", "[SimplnxReview][InterpolateValuesToUnstructuredGridFilter]")
+{
+  DataStructure data;
+  CreateVertexGeometry(data, "Source", {});
+  const bool empty = GENERATE(true, false);
+  CreateVertexGeometry(data, "Destination", empty ? std::vector<float32>{} : std::vector<float32>{0, 0, 0});
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "Values", {0}, {1}) != nullptr);
+  const auto args = MakeArguments({DataPath({"Values"})});
+  const auto result = InterpolateValuesToUnstructuredGridFilter{}.preflight(data, args);
+  if(empty)
+  {
+    SIMPLNX_RESULT_REQUIRE_VALID(result.output_actions);
+  }
+  else
+  {
+    SIMPLNX_RESULT_REQUIRE_INVALID(result.output_actions);
+    REQUIRE(result.output_actions.errors().size() == 1);
+    CHECK(result.output_actions.errors().front().code == -3004);
+  }
+}
+
+TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: pending source arrays do not hide conflicts", "[SimplnxReview][InterpolateValuesToUnstructuredGridFilter]")
+{
+  DataStructure data;
+  CreateVertexGeometry(data, "Source", {0, 0, 0});
+  CreateVertexGeometry(data, "Destination", {0, 0, 0});
+  auto* meshPtr = data.getDataAs<VertexGeom>(DataPath({"Source"}));
+  REQUIRE(meshPtr != nullptr);
+  meshPtr->setVertexDataId({});
+  const DataPath points({"Source", "Pending Vertices"});
+  const auto pending = TupleShapeType::ExecutionDependent();
+  const auto vertices = CreateArrayAction(DataType::float32, pending, {3}, points).apply(data, IDataAction::Mode::Execute);
+  SIMPLNX_RESULT_REQUIRE_VALID(vertices);
+  meshPtr->setVertexListId(data.getId(points));
+
+  const DataPath values({"Pending Values"});
+  const auto created = CreateArrayAction(DataType::float32, pending, {1}, values).apply(data, IDataAction::Mode::Execute);
+  SIMPLNX_RESULT_REQUIRE_VALID(created);
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "First", {1}, {1}) != nullptr);
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "Second", {2}, {1}) != nullptr);
+  const InterpolateValuesToUnstructuredGridFilter filter;
+  const auto result = filter.preflight(data, MakeArguments({values, DataPath({"First"}), DataPath({"Second"})}));
+  SIMPLNX_RESULT_REQUIRE_INVALID(result.output_actions);
+  REQUIRE(result.output_actions.errors().size() == 1);
+  CHECK(result.output_actions.errors().front().code == -3002);
+  CHECK(result.output_actions.errors().front().message.find("First") != std::string::npos);
+  CHECK(result.output_actions.errors().front().message.find("Second") != std::string::npos);
+  const auto compatible = MakeArguments({values, DataPath({"First"})});
+  const auto preview = filter.preflight(data, compatible);
+  SIMPLNX_RESULT_REQUIRE_VALID(preview.output_actions);
+  const auto execution = filter.execute(data, compatible);
+  SIMPLNX_RESULT_REQUIRE_INVALID(execution.result);
+  REQUIRE(execution.result.errors().size() == 1);
+  CHECK(execution.result.errors().front().code == TupleShapeType::k_UnresolvedCount);
 }

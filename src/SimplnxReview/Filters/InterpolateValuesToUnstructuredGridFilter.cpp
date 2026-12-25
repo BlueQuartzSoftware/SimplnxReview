@@ -12,9 +12,17 @@
 #include "simplnx/Parameters/MultiArraySelectionParameter.hpp"
 #include "simplnx/Utilities/DataArrayUtilities.hpp"
 
+#include <array>
 #include <string>
 
 using namespace nx::core;
+
+namespace
+{
+constexpr int32 k_SourceCountMismatch = -3002;
+constexpr int32 k_DestinationCountMismatch = -3003;
+constexpr int32 k_EmptySource = -3004;
+} // namespace
 
 namespace nx::core
 {
@@ -107,40 +115,60 @@ IFilter::PreflightResult InterpolateValuesToUnstructuredGridFilter::preflightImp
     return {.output_actions = MakeErrorResult<OutputActions>(-3000, "There are no attribute arrays to interpolate.  Please select at least one attribute array to interpolate.")};
   }
 
-  // Execution copies tuple i of each selected array for source vertex i, so every array needs exactly one tuple per
-  // source vertex. Total tuple counts are compared, so an array at any path or with a multidimensional tuple shape works.
-  // Preserve the geometry's missing-list behavior, but query a present list before reducing it to a count.
-  const auto vertexCount = [](const INodeGeometry0D& geometry) -> TupleCountType {
-    const auto* verticesPtr = geometry.getVertices();
-    return verticesPtr == nullptr ? TupleCountType{KnownTupleCount{geometry.getNumberOfVertices()}} : verticesPtr->getNumberOfTuples();
-  };
-  const auto sourceVertexCount = vertexCount(dataStructure.getDataRefAs<INodeGeometry0D>(srcGeomPath));
-  if(!sourceVertexCount.has_value())
+  const auto& source = dataStructure.getDataRefAs<INodeGeometry0D>(srcGeomPath);
+  const auto& sourceVertices = source.getVerticesRef();
+  const auto* sourceMatrixPtr = source.getVertexAttributeMatrix();
+  const auto sourceCount = sourceVertices.getNumberOfTuples();
+  const auto sourceRows = sourceMatrixPtr != nullptr ? sourceMatrixPtr->getNumberOfTuples() : std::nullopt;
+  const auto knownSource = sourceCount.has_value() ? sourceCount : sourceRows;
+  const DataPath* firstKnownPtr = nullptr;
+  TupleCountType firstCount;
+  for(const auto& path : inputDataPaths)
   {
-    auto comparison = ValidateSameTupleCount(dataStructure, "Attribute Arrays to Interpolate", inputDataPaths, -3002);
-    if(comparison.invalid())
+    auto result = ValidateMeshTupleCount(dataStructure, srcGeomPath, sourceVertices, sourceMatrixPtr, path, k_SourceCountMismatch);
+    if(result.invalid())
     {
-      return {.output_actions = ConvertInvalidResult<OutputActions>(std::move(comparison))};
+      return {.output_actions = ConvertInvalidResult<OutputActions>(std::move(result))};
     }
-  }
-  else
-  {
-    for(const auto& inputDataPath : inputDataPaths)
+    // With neither mesh count available, independently selected arrays must still agree.
+    if(!knownSource.has_value())
     {
-      const auto tupleCount = dataStructure.getDataRefAs<IDataArray>(inputDataPath).getNumberOfTuples();
-      if(tupleCount.has_value() && tupleCount->value != sourceVertexCount->value)
+      const auto count = dataStructure.getDataRefAs<IDataArray>(path).getNumberOfTuples();
+      if(firstKnownPtr == nullptr && count.has_value())
       {
-        return {.output_actions = MakeErrorResult<OutputActions>(
-                    -3002, fmt::format("Array at path '{}' has {} tuples. Each array to interpolate must have one tuple per vertex of the source geometry '{}', which has {} vertices.",
-                                       inputDataPath.toString(), tupleCount->value, srcGeomPath.toString(), sourceVertexCount->value))};
+        firstKnownPtr = &path;
+        firstCount = count;
+      }
+      else if(firstKnownPtr != nullptr && CompareTupleCounts(std::array{firstCount, count}) == ShapeComparison::Different)
+      {
+        return MakePreflightErrorResult(k_SourceCountMismatch, fmt::format("Array '{}' has {} tuples and '{}' has {}. Select one tuple per source vertex in both arrays.", firstKnownPtr->toString(),
+                                                                           FormatTupleCount(firstCount), path.toString(), FormatTupleCount(count)));
       }
     }
   }
-  const auto destinationCount = vertexCount(dataStructure.getDataRefAs<INodeGeometry0D>(destGeomPath));
-  const auto destinationShape = destinationCount.has_value() ? TupleShapeType({destinationCount->value}) : TupleShapeType::ExecutionDependent();
+
+  const auto& destination = dataStructure.getDataRefAs<INodeGeometry0D>(destGeomPath);
+  auto destinationShape = destination.getVerticesRef().getTupleShape();
+  const auto destinationCount = destinationShape.getNumberOfTuples();
+  const auto* destinationMatrixPtr = destination.getVertexAttributeMatrix();
+  const auto destinationRows = destinationMatrixPtr != nullptr ? destinationMatrixPtr->getNumberOfTuples() : std::nullopt;
+  const auto knownDestination = destinationCount.has_value() ? destinationCount : destinationRows;
+  if(knownSource.has_value() && knownSource->value == 0 && knownDestination.has_value() && knownDestination->value != 0)
+  {
+    return MakePreflightErrorResult(k_EmptySource,
+                                    fmt::format("Source geometry '{}' has no vertices. Select at least one source vertex to interpolate onto '{}'.", srcGeomPath.toString(), destGeomPath.toString()));
+  }
   DataPath interpolatedAttrMatrixPath;
   if(useExistingAttrMatrix)
   {
+    const auto& matrix = dataStructure.getDataRefAs<AttributeMatrix>(existingAttrMatrixPath);
+    const auto rows = matrix.getNumberOfTuples();
+    if(CompareTupleCounts(std::array{knownDestination, rows}) == ShapeComparison::Different)
+    {
+      return MakePreflightErrorResult(k_DestinationCountMismatch, fmt::format("Matrix '{}' has {} rows. Geometry '{}' requires {}. Select one row per destination vertex.",
+                                                                              existingAttrMatrixPath.toString(), FormatTupleCount(rows), destGeomPath.toString(), FormatTupleCount(knownDestination)));
+    }
+    destinationShape = matrix.getShape();
     interpolatedAttrMatrixPath = existingAttrMatrixPath;
   }
   else
