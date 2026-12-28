@@ -10,6 +10,7 @@
 #include "simplnx/Parameters/DataObjectNameParameter.hpp"
 #include "simplnx/Parameters/GeometrySelectionParameter.hpp"
 #include "simplnx/Parameters/MultiArraySelectionParameter.hpp"
+#include "simplnx/Utilities/DataArrayUtilities.hpp"
 
 #include <string>
 
@@ -116,10 +117,10 @@ IFilter::PreflightResult InterpolateValuesToUnstructuredGridFilter::preflightImp
   const auto sourceVertexCount = vertexCount(dataStructure.getDataRefAs<INodeGeometry0D>(srcGeomPath));
   if(!sourceVertexCount.has_value())
   {
-    const auto comparison = dataStructure.validateNumberOfTuples(inputDataPaths);
+    auto comparison = ValidateSameTupleCount(dataStructure, "Attribute Arrays to Interpolate", inputDataPaths, -3002);
     if(comparison.invalid())
     {
-      return {.output_actions = MakeErrorResult<OutputActions>(-3002, comparison.errors().front().message)};
+      return {.output_actions = ConvertInvalidResult<OutputActions>(std::move(comparison))};
     }
   }
   else
