@@ -6,6 +6,7 @@
 #include "simplnx/DataStructure/DataPath.hpp"
 #include "simplnx/DataStructure/DataStore.hpp"
 #include "simplnx/DataStructure/Geometry/VertexGeom.hpp"
+#include "simplnx/UnitTest/PendingDataStore.hpp"
 #include "simplnx/UnitTest/UnitTestCommon.hpp"
 
 #include "SimplnxReview/Filters/InterpolateValuesToUnstructuredGridFilter.hpp"
@@ -76,6 +77,26 @@ void RunInterpolation(DataStructure& dataStructure, const DataPath& arrayPath)
   SIMPLNX_RESULT_REQUIRE_VALID(executeResult.result);
 }
 } // namespace
+
+TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: pending source still checks known input lengths", "[SimplnxReview][InterpolateValuesToUnstructuredGridFilter]")
+{
+  DataStructure data;
+  auto* sourcePtr = VertexGeom::Create(data, "Source");
+  REQUIRE(sourcePtr != nullptr);
+  auto* verticesPtr = Float32ArrayType::Create(data, "Vertices", std::make_shared<unit_test::PendingDataStore<float32>>(3), sourcePtr->getId());
+  REQUIRE(verticesPtr != nullptr);
+  sourcePtr->setVertices(*verticesPtr);
+  CreateVertexGeometry(data, "Destination", {0.0F, 0.0F, 0.0F});
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "First", {2}, {1}) != nullptr);
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "Second", {3}, {1}) != nullptr);
+  const InterpolateValuesToUnstructuredGridFilter filter;
+  const auto valid = filter.preflight(data, MakeArguments({DataPath({"First"})}));
+  SIMPLNX_RESULT_REQUIRE_VALID(valid.output_actions);
+  const auto invalid = filter.preflight(data, MakeArguments({DataPath({"First"}), DataPath({"Second"})}));
+  SIMPLNX_RESULT_REQUIRE_INVALID(invalid.output_actions);
+  REQUIRE(invalid.output_actions.errors().size() == 1);
+  CHECK(invalid.output_actions.errors().front().code == -3002);
+}
 
 TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: copies the complete tuple of the closest vertex", "[SimplnxReview][InterpolateValuesToUnstructuredGridFilter]")
 {
