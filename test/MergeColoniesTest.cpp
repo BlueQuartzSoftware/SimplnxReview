@@ -1,6 +1,7 @@
 #include <catch2/catch.hpp>
 
 #include "simplnx/Core/Application.hpp"
+#include "simplnx/DataStructure/AttributeMatrix.hpp"
 #include "simplnx/DataStructure/DataArray.hpp"
 #include "simplnx/DataStructure/DataStore.hpp"
 #include "simplnx/DataStructure/NeighborList.hpp"
@@ -45,25 +46,10 @@ TEST_CASE("SimplnxReview::MergeColoniesFilter: Valid Filter Execution", "[Simpln
 
 TEST_CASE("SimplnxReview::MergeColoniesFilter: Preserve input shapes in parent ID actions", "[SimplnxReview][MergeColoniesFilter]")
 {
-  // Model metadata from an upstream preview without allocating any feature values.
-  class FeaturePreview final : public DataStore<int32>
-  {
-  public:
-    FeaturePreview()
-    : DataStore<int32>(0, std::nullopt)
-    {
-    }
-    const TupleShapeType& getTupleShape() const override
-    {
-      return m_Shape;
-    }
-
-  private:
-    const TupleShapeType m_Shape = TupleShapeType::ExecutionDependent();
-  };
-
   DataStructure data;
-  REQUIRE(Int32ArrayType::Create(data, "Feature Phases", std::make_shared<FeaturePreview>()) != nullptr);
+  const CreateArrayAction phases(DataType::int32, TupleShapeType::ExecutionDependent(), ShapeType{1}, DataPath({"Feature Phases"}));
+  const auto appliedPhases = phases.apply(data, IDataAction::Mode::Preflight);
+  SIMPLNX_RESULT_REQUIRE_VALID(appliedPhases);
   REQUIRE(Int32ArrayType::CreateWithStore<DataStore<int32>>(data, "Ids", {2, 3}, {1}) != nullptr);
   REQUIRE(Int32ArrayType::CreateWithStore<DataStore<int32>>(data, "Phases", {2, 3}, {1}) != nullptr);
   REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "Quats", {3}, {4}) != nullptr);
@@ -89,7 +75,10 @@ TEST_CASE("SimplnxReview::MergeColoniesFilter: Preserve input shapes in parent I
   REQUIRE(activePtr != nullptr);
   REQUIRE(featurePtr != nullptr);
   REQUIRE(cellPtr != nullptr);
-  CHECK(activePtr->dims().compareShape(TupleShapeType({0})) == ShapeComparison::Equal);
+  CHECK_FALSE(activePtr->dims().getNumberOfTuples().has_value());
+  const auto applied = preflight.output_actions.value().applyAll(data, IDataAction::Mode::Preflight);
+  SIMPLNX_RESULT_REQUIRE_VALID(applied);
+  CHECK_FALSE(unit_test::GetRequiredData<AttributeMatrix>(data, DataPath({"Parents"})).getNumberOfTuples().has_value());
   CHECK_FALSE(featurePtr->dims().getNumberOfTuples().has_value());
   CHECK(cellPtr->dims().compareShape(TupleShapeType({2, 3})) == ShapeComparison::Equal);
 }
@@ -144,4 +133,34 @@ TEST_CASE("SimplnxReview::MergeColoniesFilter: SIMPL Backwards Compatibility", "
       CHECK(args.value<bool>(MergeColoniesFilter::k_UseNonContiguousNeighbors_Key) == true);
     }
   }
+}
+
+TEST_CASE("SimplnxReview::MergeColoniesFilter: no groups retains the grouping error", "[SimplnxReview][MergeColoniesFilter]")
+{
+  DataStructure data;
+  REQUIRE(Int32ArrayType::CreateWithStore<DataStore<int32>>(data, "Feature Phases", {1}, {1}) != nullptr);
+  REQUIRE(Int32ArrayType::CreateWithStore<DataStore<int32>>(data, "Ids", {1}, {1}) != nullptr);
+  REQUIRE(Int32ArrayType::CreateWithStore<DataStore<int32>>(data, "Phases", {1}, {1}) != nullptr);
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "Quats", {1}, {4}) != nullptr);
+  REQUIRE(UInt32ArrayType::CreateWithStore<DataStore<uint32>>(data, "Structures", {1}, {1}) != nullptr);
+  REQUIRE(NeighborList<int32>::Create(data, "Neighbors", ShapeType{1}) != nullptr);
+  MergeColoniesFilter filter;
+  auto args = filter.getDefaultArguments();
+  args.insertOrAssign(MergeColoniesFilter::k_FeaturePhasesArrayPath_Key, std::make_any<DataPath>(DataPath({"Feature Phases"})));
+  args.insertOrAssign(MergeColoniesFilter::k_FeatureIdsArrayPath_Key, std::make_any<DataPath>(DataPath({"Ids"})));
+  args.insertOrAssign(MergeColoniesFilter::k_CellPhasesArrayPath_Key, std::make_any<DataPath>(DataPath({"Phases"})));
+  args.insertOrAssign(MergeColoniesFilter::k_AvgQuatsArrayPath_Key, std::make_any<DataPath>(DataPath({"Quats"})));
+  args.insertOrAssign(MergeColoniesFilter::k_CrystalStructuresArrayPath_Key, std::make_any<DataPath>(DataPath({"Structures"})));
+  args.insertOrAssign(MergeColoniesFilter::k_ContiguousNeighborListArrayPath_Key, std::make_any<DataPath>(DataPath({"Neighbors"})));
+  args.insertOrAssign(MergeColoniesFilter::k_UseNonContiguousNeighbors_Key, std::make_any<bool>(true));
+  args.insertOrAssign(MergeColoniesFilter::k_NonContiguousNeighborListArrayPath_Key, std::make_any<DataPath>(DataPath({"Neighbors"})));
+  args.insertOrAssign(MergeColoniesFilter::k_NewCellFeatureAttributeMatrixName_Key, std::make_any<DataPath>(DataPath({"Parents"})));
+  const auto executed = filter.execute(data, args);
+  SIMPLNX_RESULT_REQUIRE_INVALID(executed.result);
+  REQUIRE_FALSE(executed.result.errors().empty());
+  CHECK(executed.result.errors().front().code == -87000);
+  const auto& parents = unit_test::GetRequiredData<AttributeMatrix>(data, DataPath({"Parents"}));
+  CHECK(RequireTupleCount(parents.getNumberOfTuples()) == 1);
+  const auto& active = unit_test::GetRequiredData<BoolArrayType>(data, DataPath({"Parents", "Active Features"}));
+  CHECK(active.getTupleShape().compareShape(parents.getShape()) == ShapeComparison::Equal);
 }

@@ -1,5 +1,6 @@
 #include "InterpolateValuesToUnstructuredGrid.hpp"
 
+#include "simplnx/DataStructure/AttributeMatrix.hpp"
 #include "simplnx/DataStructure/DataArray.hpp"
 #include "simplnx/DataStructure/Geometry/INodeGeometry0D.hpp"
 #include "simplnx/Utilities/FilterUtilities.hpp"
@@ -135,24 +136,19 @@ Result<> InterpolateValuesToUnstructuredGrid::operator()()
   auto& srcGeometry = m_DataStructure.getDataRefAs<INodeGeometry0D>(m_InputValues->source_geom_path);
   auto& destGeometry = m_DataStructure.getDataRefAs<INodeGeometry0D>(m_InputValues->destination_geom_path);
 
-  for(const auto* geometryPtr : {&srcGeometry, &destGeometry})
+  std::vector<DataObject::IdType> requiredIds = {srcGeometry.getVerticesRef().getId(), destGeometry.getVerticesRef().getId()};
+  if(m_InputValues->use_existing_attr_matrix)
   {
-    if(const auto* verticesPtr = geometryPtr->getVertices(); verticesPtr != nullptr)
-    {
-      auto count = ResolveTupleCount(verticesPtr->getNumberOfTuples(), verticesPtr->getName());
-      if(count.invalid())
-      {
-        return ConvertResult(std::move(count));
-      }
-    }
+    requiredIds.push_back(m_DataStructure.getDataRefAs<AttributeMatrix>(m_InputValues->existing_attr_matrix_path).getId());
   }
   for(const auto& path : m_InputValues->input_data_paths)
   {
-    auto count = ResolveTupleCount(m_DataStructure.getDataRefAs<IDataArray>(path).getNumberOfTuples(), path.toString());
-    if(count.invalid())
-    {
-      return ConvertResult(std::move(count));
-    }
+    requiredIds.push_back(m_DataStructure.getDataRefAs<IDataArray>(path).getId());
+  }
+  auto resolved = m_DataStructure.validateResolvedTupleShapes(requiredIds);
+  if(resolved.invalid())
+  {
+    return resolved;
   }
   const usize destinationVertices = destGeometry.getNumberOfVertices();
   std::vector<usize> closestSrcIds(destinationVertices);

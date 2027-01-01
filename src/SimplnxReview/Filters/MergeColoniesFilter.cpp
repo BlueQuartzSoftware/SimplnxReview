@@ -134,7 +134,7 @@ IFilter::PreflightResult MergeColoniesFilter::preflightImpl(const DataStructure&
   PreflightResult preflightResult;
   nx::core::Result<OutputActions> resultOutputActions;
   std::vector<PreflightValue> preflightUpdatedValues;
-  const TupleShapeType parentShape({0});
+  const auto parentShape = TupleShapeType::ExecutionDependent();
 
   // Create the CreateArray action and add it to the resultOutputActions object
   {
