@@ -6,6 +6,7 @@
 #include "simplnx/DataStructure/DataPath.hpp"
 #include "simplnx/DataStructure/DataStore.hpp"
 #include "simplnx/DataStructure/Geometry/VertexGeom.hpp"
+#include "simplnx/UnitTest/PendingDataStore.hpp"
 #include "simplnx/UnitTest/UnitTestCommon.hpp"
 
 #include "SimplnxReview/Filters/InterpolateValuesToUnstructuredGridFilter.hpp"
@@ -39,7 +40,7 @@ AttributeMatrix& CreateVertexGeometry(DataStructure& dataStructure, const std::s
     (*verticesPtr)[index] = coordinates[index];
   }
   geometryPtr->setVertices(*verticesPtr);
-  auto* vertexDataPtr = AttributeMatrix::Create(dataStructure, "Vertex Data", {numVertices}, geometryPtr->getId());
+  auto* vertexDataPtr = AttributeMatrix::Create(dataStructure, "Vertex Data", TupleShapeType({numVertices}), geometryPtr->getId());
   REQUIRE(vertexDataPtr != nullptr);
   geometryPtr->setVertexAttributeMatrix(*vertexDataPtr);
   return *vertexDataPtr;
@@ -77,6 +78,26 @@ void RunInterpolation(DataStructure& dataStructure, const DataPath& arrayPath)
 }
 } // namespace
 
+TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: pending source still checks known input lengths", "[SimplnxReview][InterpolateValuesToUnstructuredGridFilter]")
+{
+  DataStructure data;
+  auto* sourcePtr = VertexGeom::Create(data, "Source");
+  REQUIRE(sourcePtr != nullptr);
+  auto* verticesPtr = Float32ArrayType::Create(data, "Vertices", std::make_shared<unit_test::PendingDataStore<float32>>(3), sourcePtr->getId());
+  REQUIRE(verticesPtr != nullptr);
+  sourcePtr->setVertices(*verticesPtr);
+  CreateVertexGeometry(data, "Destination", {0.0F, 0.0F, 0.0F});
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "First", {2}, {1}) != nullptr);
+  REQUIRE(Float32ArrayType::CreateWithStore<DataStore<float32>>(data, "Second", {3}, {1}) != nullptr);
+  const InterpolateValuesToUnstructuredGridFilter filter;
+  const auto valid = filter.preflight(data, MakeArguments({DataPath({"First"})}));
+  SIMPLNX_RESULT_REQUIRE_VALID(valid.output_actions);
+  const auto invalid = filter.preflight(data, MakeArguments({DataPath({"First"}), DataPath({"Second"})}));
+  SIMPLNX_RESULT_REQUIRE_INVALID(invalid.output_actions);
+  REQUIRE(invalid.output_actions.errors().size() == 1);
+  CHECK(invalid.output_actions.errors().front().code == -3002);
+}
+
 TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: copies the complete tuple of the closest vertex", "[SimplnxReview][InterpolateValuesToUnstructuredGridFilter]")
 {
   // Source vertices (0,0,0) and (1,0,0); the single destination vertex coincides with the second source vertex.
@@ -97,7 +118,7 @@ TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: copies the 
     RunInterpolation(dataStructure, DataPath({"Source", "Vertex Data", "Values"}));
 
     const auto& output = dataStructure.getDataRefAs<BoolArrayType>(outputDataPath.createChildPath("Values"));
-    REQUIRE(output.getNumberOfTuples() == 1);
+    REQUIRE(RequireTupleCount(output.getNumberOfTuples()) == 1);
     REQUIRE(output.getComponentShape() == ShapeType{2});
     CHECK(output[0] == false);
     CHECK(output[1] == false);
@@ -115,7 +136,7 @@ TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: copies the 
     RunInterpolation(dataStructure, DataPath({"Source", "Vertex Data", "Vectors"}));
 
     const auto& output = dataStructure.getDataRefAs<Float32ArrayType>(outputDataPath.createChildPath("Vectors"));
-    REQUIRE(output.getNumberOfTuples() == 1);
+    REQUIRE(RequireTupleCount(output.getNumberOfTuples()) == 1);
     REQUIRE(output.getComponentShape() == ShapeType{1, 3});
     CHECK(output[0] == 4.0F);
     CHECK(output[1] == 5.0F);
@@ -131,7 +152,7 @@ TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: copies the 
     RunInterpolation(dataStructure, DataPath({"Source", "Vertex Data", "Scalars"}));
 
     const auto& output = dataStructure.getDataRefAs<BoolArrayType>(outputDataPath.createChildPath("Scalars"));
-    REQUIRE(output.getNumberOfTuples() == 1);
+    REQUIRE(RequireTupleCount(output.getNumberOfTuples()) == 1);
     REQUIRE(output.getComponentShape() == ShapeType{1});
     CHECK(output[0] == true);
   }
@@ -222,7 +243,7 @@ TEST_CASE("SimplnxReview::InterpolateValuesToUnstructuredGridFilter: arrays need
     CHECK(vertexOutput[0] == 12.0F);
     CHECK(vertexOutput[1] == 13.0F);
     const auto& rootOutput = dataStructure.getDataRefAs<Float32ArrayType>(outputDataPath.createChildPath("Root Values"));
-    REQUIRE(rootOutput.getNumberOfTuples() == 1);
+    REQUIRE(RequireTupleCount(rootOutput.getNumberOfTuples()) == 1);
     CHECK(rootOutput[0] == 7.0F);
   }
 }

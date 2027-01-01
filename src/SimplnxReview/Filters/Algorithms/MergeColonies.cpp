@@ -176,10 +176,16 @@ Result<> MergeColonies::execute()
   int32 nonContigNeighListSize = 0;
   bool patchGrouping = false;
 
+  auto numFeaturesResult = ResolveTupleCount(m_FeaturePhases.getNumberOfTuples(), m_FeaturePhases.getName());
+  if(numFeaturesResult.invalid())
+  {
+    return ConvertResult(std::move(numFeaturesResult));
+  }
+  const usize numFeatures = numFeaturesResult.value();
   while(featureSeed >= 0)
   {
     parentCount++;
-    featureSeed = getSeed(parentCount);
+    featureSeed = getSeed(parentCount, numFeatures);
     if(featureSeed >= 0)
     {
       groupList.push_back(featureSeed);
@@ -275,6 +281,14 @@ Result<> MergeColonies::operator()()
   m_Generator = std::mt19937_64(m_InputValues->seed_value);
   m_Distribution = std::uniform_real_distribution<float32>(0.0f, 1.0f);
 
+  const auto& featureIds = m_DataStructure.getDataRefAs<Int32ArrayType>(m_InputValues->feature_ids_path);
+  auto totalPointsResult = ResolveTupleCount(featureIds.getNumberOfTuples(), featureIds.getName());
+  if(totalPointsResult.invalid())
+  {
+    return ConvertResult(std::move(totalPointsResult));
+  }
+  const usize totalPoints = totalPointsResult.value();
+
   // The main algorithm is in the 'execute()' method
   Result<> result = execute();
   if(result.invalid())
@@ -284,18 +298,21 @@ Result<> MergeColonies::operator()()
 
   auto active = m_DataStructure.getDataRefAs<BoolArrayType>(m_InputValues->active_path);
 
-  usize totalFeatures = active.getNumberOfTuples();
+  auto totalFeaturesResult = ResolveTupleCount(active.getNumberOfTuples(), active.getName());
+  if(totalFeaturesResult.invalid())
+  {
+    return ConvertResult(std::move(totalFeaturesResult));
+  }
+  const usize totalFeatures = totalFeaturesResult.value();
   if(totalFeatures < 2)
   {
     return MakeErrorResult(-87000, "The number of Grouped Features was 0 or 1 which means no grouped "
                                    "Features were detected. A grouping value may be set too high");
   }
 
-  auto featureIds = m_DataStructure.getDataRefAs<Int32ArrayType>(m_InputValues->feature_ids_path);
   auto cellParentIds = m_DataStructure.getDataRefAs<Int32ArrayType>(m_InputValues->cell_parent_ids_path);
 
   int32 numParents = 0;
-  usize totalPoints = featureIds.getNumberOfTuples();
   ThrottledMessageHandler cellThrottle(m_MessageHandler);
   cellThrottle.reset(totalPoints, "Mapping Cells to Parents");
   for(usize k = 0; k < totalPoints; k++)
@@ -382,10 +399,8 @@ Result<> MergeColonies::operator()()
 // -----------------------------------------------------------------------------
 //
 // -----------------------------------------------------------------------------
-int32 MergeColonies::getSeed(int32 newFid)
+int32 MergeColonies::getSeed(int32 newFid, usize numFeatures)
 {
-  const usize numFeatures = m_FeaturePhases.getNumberOfTuples();
-
   int32 featureIdSeed = -1;
 
   // Precalculate some constants
